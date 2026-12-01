@@ -1,0 +1,338 @@
+"use client";
+
+import React, { useEffect, useState, useCallback } from "react";
+import {
+  getAnalyticsDashboard,
+  updateWarmupControls,
+  type AnalyticsDashboardData,
+} from "@/app/actions/analytics";
+import {
+  BarChart3,
+  ShieldCheck,
+  ShieldAlert,
+  MailCheck,
+  MousePointerClick,
+  Eye,
+  AlertTriangle,
+  MessageSquare,
+  DollarSign,
+  Pause,
+  Play,
+  Loader2,
+  RefreshCw,
+} from "lucide-react";
+
+export function AnalyticsView() {
+  const [data, setData] = useState<AnalyticsDashboardData | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isUpdatingWarmup, setIsUpdatingWarmup] = useState(false);
+  const [dailyLimitInput, setDailyLimitInput] = useState(30);
+
+  const load = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const res = await getAnalyticsDashboard();
+      setData(res);
+      setDailyLimitInput(res.warmup.current_daily_limit);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const handleTogglePause = async () => {
+    if (!data) return;
+    setIsUpdatingWarmup(true);
+    await updateWarmupControls({ isPaused: !data.warmup.is_paused });
+    await load();
+    setIsUpdatingWarmup(false);
+  };
+
+  const handleSaveLimit = async () => {
+    setIsUpdatingWarmup(true);
+    await updateWarmupControls({ dailyLimit: dailyLimitInput });
+    await load();
+    setIsUpdatingWarmup(false);
+  };
+
+  if (isLoading || !data) {
+    return (
+      <div className="flex-1 flex items-center justify-center gap-2 text-xs text-slate-500">
+        <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+        <span>Calculando métricas de entregabilidad y ROI...</span>
+      </div>
+    );
+  }
+
+  const { deliverability, sourceRoi, recentReplies, warmup } = data;
+  const bounceDanger = deliverability.bounceRatePct >= warmup.max_bounce_rate_pct;
+  const bounceWarn =
+    !bounceDanger && deliverability.bounceRatePct >= warmup.max_bounce_rate_pct * 0.65;
+
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pb-6 pr-1">
+      {/* Header + Control de Warmup */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+            <BarChart3 className="h-5 w-5 text-indigo-600" />
+            Entregabilidad, Respuestas & Trazabilidad ROI
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Monitoreo en tiempo real de salud de dominio (circuit breaker en {warmup.max_bounce_rate_pct}% de rebote) y retorno por fuente de leads.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5">
+            <span className="text-slate-600 font-medium">Tope diario (máx 30):</span>
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={dailyLimitInput}
+              onChange={(e) => setDailyLimitInput(Number(e.target.value))}
+              className="w-12 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-center font-bold text-slate-900"
+            />
+            <button
+              disabled={isUpdatingWarmup}
+              onClick={handleSaveLimit}
+              className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+            >
+              Guardar
+            </button>
+          </div>
+
+          <button
+            disabled={isUpdatingWarmup}
+            onClick={handleTogglePause}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-semibold cursor-pointer disabled:opacity-50 ${
+              warmup.is_paused
+                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                : "bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300"
+            }`}
+          >
+            {warmup.is_paused ? (
+              <>
+                <Play className="h-3.5 w-3.5" />
+                <span>Reanudar Envíos</span>
+              </>
+            ) : (
+              <>
+                <Pause className="h-3.5 w-3.5" />
+                <span>Pausar Envíos</span>
+              </>
+            )}
+          </button>
+
+          <button
+            onClick={load}
+            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
+            title="Refrescar métricas"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* KPIs de Entregabilidad */}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Emails Enviados</span>
+            <MailCheck className="h-4 w-4 text-indigo-500" />
+          </div>
+          <p className="text-2xl font-bold text-slate-900 mt-1">{deliverability.totalSent}</p>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            {deliverability.failed} fallos técnicos
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Entregados</span>
+            <ShieldCheck className="h-4 w-4 text-emerald-500" />
+          </div>
+          <p className="text-2xl font-bold text-emerald-700 mt-1">
+            {deliverability.deliveryRatePct}%
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            {deliverability.delivered} confirmados
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Tasa de Apertura</span>
+            <Eye className="h-4 w-4 text-blue-500" />
+          </div>
+          <p className="text-2xl font-bold text-blue-700 mt-1">
+            {deliverability.openRatePct}%
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5">{deliverability.opened} aperturas</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Tasa de Clics</span>
+            <MousePointerClick className="h-4 w-4 text-purple-500" />
+          </div>
+          <p className="text-2xl font-bold text-purple-700 mt-1">
+            {deliverability.clickRatePct}%
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5">{deliverability.clicked} clics</p>
+        </div>
+
+        <div
+          className={`rounded-xl border p-4 ${
+            bounceDanger
+              ? "border-rose-300 bg-rose-50"
+              : bounceWarn
+                ? "border-amber-300 bg-amber-50"
+                : "border-slate-200 bg-white"
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs text-slate-600">
+            <span>Tasa de Rebote</span>
+            {bounceDanger ? (
+              <ShieldAlert className="h-4 w-4 text-rose-600" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 text-amber-500" />
+            )}
+          </div>
+          <p
+            className={`text-2xl font-bold mt-1 ${
+              bounceDanger
+                ? "text-rose-700"
+                : bounceWarn
+                  ? "text-amber-700"
+                  : "text-slate-900"
+            }`}
+          >
+            {deliverability.bounceRatePct}%
+          </p>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            {deliverability.bounced} rebotes (límite {warmup.max_bounce_rate_pct}%)
+          </p>
+        </div>
+      </div>
+
+      {/* Tabla de ROI por Fuente */}
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <DollarSign className="h-4 w-4 text-emerald-600" />
+            Trazabilidad y ROI por Fuente de Leads
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            Inversión anual vs. leads válidos, respuestas y contactos pasados a Brevo
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+            <thead className="bg-slate-50 font-semibold text-slate-600">
+              <tr>
+                <th className="px-4 py-2.5">Fuente</th>
+                <th className="px-4 py-2.5 text-right">Inversión / Año</th>
+                <th className="px-4 py-2.5 text-right">Importados</th>
+                <th className="px-4 py-2.5 text-right">MX Válidos</th>
+                <th className="px-4 py-2.5 text-right">Respondieron</th>
+                <th className="px-4 py-2.5 text-right">En Brevo</th>
+                <th className="px-4 py-2.5 text-right">USD / Lead Válido</th>
+                <th className="px-4 py-2.5 text-right">USD / Respuesta</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-slate-700">
+              {sourceRoi.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
+                    Ejecutá la migración <code>002_multisource_depuration_roi.sql</code> en Supabase para ver el desglose por fuente.
+                  </td>
+                </tr>
+              ) : (
+                sourceRoi.map((row) => (
+                  <tr key={row.sourceId} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-2.5 font-semibold text-slate-900">
+                      {row.sourceName}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono">
+                      {row.annualCostUsd > 0 ? `USD ${row.annualCostUsd.toFixed(2)}` : "—"}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-semibold">{row.totalLeads}</td>
+                    <td className="px-4 py-2.5 text-right text-emerald-700 font-semibold">
+                      {row.mxValidLeads}
+                    </td>
+                    <td className="px-4 py-2.5 text-right text-blue-700 font-semibold">
+                      {row.replied}{" "}
+                      <span className="text-[10px] text-slate-400">({row.replyRatePct}%)</span>
+                    </td>
+                    <td className="px-4 py-2.5 text-right text-purple-700 font-semibold">
+                      {row.addedToMaster}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono">
+                      {row.costPerValidLead !== null ? `$${row.costPerValidLead}` : "—"}
+                    </td>
+                    <td className="px-4 py-2.5 text-right font-mono font-bold text-indigo-700">
+                      {row.costPerReply !== null ? `$${row.costPerReply}` : "—"}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Bandeja de Últimas Respuestas Detectadas */}
+      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <MessageSquare className="h-4 w-4 text-blue-600" />
+            Últimas Respuestas Detectadas Automáticamente
+          </h3>
+          <span className="text-[11px] text-slate-500">
+            Endpoint: <code>POST /api/webhooks/inbound-reply</code>
+          </span>
+        </div>
+
+        <div className="divide-y divide-slate-100">
+          {recentReplies.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">
+              Todavía no se registraron respuestas entrantes. Cuando conectes Cloudflare Email Routing o Resend Inbound al webhook, aparecerán aquí y pausarán la secuencia del contacto automáticamente.
+            </div>
+          ) : (
+            recentReplies.map((reply) => (
+              <div key={reply.id} className="p-4 hover:bg-slate-50/70 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-900">
+                      {reply.lead?.company?.name || reply.from_email}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500">
+                      ({reply.from_email})
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    {new Date(reply.received_at).toLocaleString()}
+                  </span>
+                </div>
+                {reply.subject && (
+                  <p className="text-xs font-semibold text-indigo-700">{reply.subject}</p>
+                )}
+                {reply.body_text && (
+                  <p className="text-xs text-slate-600 line-clamp-3 whitespace-pre-line">
+                    {reply.body_text}
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

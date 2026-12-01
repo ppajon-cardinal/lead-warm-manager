@@ -8,9 +8,10 @@ import {
   FolderArchive,
   Workflow,
   ShieldCheck,
+  BarChart3,
 } from "lucide-react";
 
-export type NavTab = "kanban" | "importer" | "resources" | "cadences";
+export type NavTab = "kanban" | "importer" | "resources" | "cadences" | "analytics";
 
 interface NavbarProps {
   activeTab: NavTab;
@@ -98,6 +99,18 @@ export function Navbar({ activeTab, setActiveTab, quota }: NavbarProps) {
             >
               <Workflow className="h-4 w-4" />
               <span>Secuencias de Contacto</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab("analytics")}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                activeTab === "analytics"
+                  ? "bg-white text-indigo-600 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <BarChart3 className="h-4 w-4" />
+              <span>Métricas & ROI</span>
             </button>
           </nav>
 

@@ -6,6 +6,7 @@ import { KanbanBoard } from "@/app/components/KanbanBoard";
 import { CsvUploader } from "@/app/components/CsvUploader";
 import { ResourcesView } from "@/app/components/ResourcesView";
 import { CadencesView } from "@/app/components/CadencesView";
+import { AnalyticsView } from "@/app/components/AnalyticsView";
 import { LeadModal } from "@/app/components/LeadModal";
 import {
   getLeads,
@@ -336,6 +337,8 @@ export default function HomePage() {
                 onRefresh={loadData}
               />
             )}
+
+            {activeTab === "analytics" && <AnalyticsView />}
           </div>
         )}
 

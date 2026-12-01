@@ -4,7 +4,7 @@ const resendApiKey = process.env.RESEND_API_KEY;
 
 if (!resendApiKey) {
   console.warn(
-    "[Resend] Advertencia: RESEND_API_KEY no está definida en las variables de entorno. Los envíos de email fallarán hasta que se configure."
+    "[Resend] Advertencia: RESEND_API_KEY no está definida en las variables de entorno."
   );
 }
 
@@ -13,12 +13,16 @@ export const resend = new Resend(resendApiKey || "re_placeholder_dummy_key");
 export const DEFAULT_FROM_EMAIL =
   process.env.RESEND_FROM_EMAIL || "Latincoming Receptivo <info@latincoming.com>";
 
+export const DEFAULT_REPLY_TO_EMAIL =
+  process.env.RESEND_REPLY_TO || undefined;
+
 export interface SendEmailParams {
   to: string;
   subject: string;
   html: string;
   from?: string;
   replyTo?: string;
+  headers?: Record<string, string>;
   tags?: { name: string; value: string }[];
 }
 
@@ -32,7 +36,15 @@ export async function sendEmailSafe(params: SendEmailParams) {
     );
   }
 
-  const { to, subject, html, from = DEFAULT_FROM_EMAIL, replyTo, tags } = params;
+  const {
+    to,
+    subject,
+    html,
+    from = DEFAULT_FROM_EMAIL,
+    replyTo = DEFAULT_REPLY_TO_EMAIL,
+    headers,
+    tags,
+  } = params;
 
   const result = await resend.emails.send({
     from,
@@ -40,6 +52,7 @@ export async function sendEmailSafe(params: SendEmailParams) {
     subject,
     html,
     replyTo,
+    headers,
     tags,
   });
 
