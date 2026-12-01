@@ -1,0 +1,7 @@
+First Name,Last Name,Email,Company,Website,Country,Language,Interests,Notes
+Michael,Scott,mscott@dundermifflin-travel.com,Dunder Mifflin Travel,https://dm-travel.com,United States,en,"lujo, aventura, patagonia",Interesado en itinerarios de 10 días
+Sophie,Dubois,sophie.dubois@paristours.fr,Paris South America Tours,https://paristours.fr,France,fr,"gastronomia, vino, mendoza",Requiere DMC de habla francesa
+Hans,Gruber,hans.gruber@alpinetravel.de,Alpine Discovery GmbH,https://alpinetravel.de,Germany,de,"senderismo, trekking, atacama",Temporada 2026/2027
+Rodrigo,Silva,rodrigo@paulistatur.com.br,Paulista Viagens,https://paulistatur.com.br,Brazil,pt,"luxo, neve, bariloche",Operador emisivo para familias VIP
+Invalid,Lead,bad-email-format,Bad Company,,,en,,Fila de prueba con error
+Michael,Duplicate,mscott@dundermifflin-travel.com,Duplicate Agency,,,en,,Fila duplicada intencional
