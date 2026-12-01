@@ -118,10 +118,8 @@ export async function updateCadenceWithSteps(
       return { success: false, error: cadErr.message };
     }
 
-    // 2. Reemplazar pasos
-    await supabaseAdmin.from("cadence_steps").delete().eq("cadence_id", cadenceId);
-
-    const stepsToInsert = input.steps.map((step, index) => ({
+    // 2. Actualizar/insertar pasos sin borrar los existentes (preserva UUIDs y trazabilidad en outreach_logs)
+    const stepsToUpsert = input.steps.map((step, index) => ({
       cadence_id: cadenceId,
       step_order: index + 1,
       delay_days: step.delay_days || 0,
@@ -129,14 +127,26 @@ export async function updateCadenceWithSteps(
       template_subject: step.template_subject?.trim() || null,
       template_body: step.template_body.trim(),
       resource_id: step.resource_id || null,
+      updated_at: new Date().toISOString(),
     }));
 
     const { error: stepsErr } = await supabaseAdmin
       .from("cadence_steps")
-      .insert(stepsToInsert);
+      .upsert(stepsToUpsert, { onConflict: "cadence_id,step_order" });
 
     if (stepsErr) {
       return { success: false, error: stepsErr.message };
+    }
+
+    // Eliminar solo los pasos sobrantes si la secuencia ahora tiene menos pasos
+    const { error: cleanupErr } = await supabaseAdmin
+      .from("cadence_steps")
+      .delete()
+      .eq("cadence_id", cadenceId)
+      .gt("step_order", input.steps.length);
+
+    if (cleanupErr) {
+      return { success: false, error: cleanupErr.message };
     }
 
     return { success: true };

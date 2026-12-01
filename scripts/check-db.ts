@@ -1,14 +1,31 @@
 import { createClient } from "@supabase/supabase-js";
 
-const supabaseUrl = "https://nxonmtjmxzrpoqokleha.supabase.co";
-const serviceRoleKey = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im54b25tdGpteHpycG9xb2tsZWhhIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc4OTg1NTA1MywiZXhwIjoyMTA1NDMxMDUzfQ.I1kCg8VwKZBC4TXpS4JSse3edyd93aH9nHjDxfPwr-4";
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+if (!supabaseUrl || !serviceRoleKey) {
+  console.error("❌ Definí NEXT_PUBLIC_SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en .env.local");
+  process.exit(1);
+}
 
 const supabase = createClient(supabaseUrl, serviceRoleKey);
 
 async function check() {
   console.log("Probando conexión a Supabase...");
-  const tables = ["companies", "resources", "leads", "cadences", "cadence_steps", "cadence_enrollments", "outreach_logs", "domain_warmup_settings"];
-  
+  const tables = [
+    "companies",
+    "resources",
+    "leads",
+    "cadences",
+    "cadence_steps",
+    "cadence_enrollments",
+    "outreach_logs",
+    "domain_warmup_settings",
+    "lead_sources",
+    "import_batches",
+    "suppression_list",
+  ];
+
   for (const table of tables) {
     const { data, error } = await supabase.from(table).select("*").limit(1);
     if (error) {

@@ -15,22 +15,28 @@ import {
   advanceLeadStep,
   createLead,
   updateLead,
+  bulkEnrollLeadsInSequence,
+  bulkUpdateLeadStatus,
+  bulkDeleteLeads,
+  bulkSuppressLeads,
 } from "@/app/actions/leads";
 import { getResources } from "@/app/actions/resources";
 import { getCadences } from "@/app/actions/cadences";
 import { getDashboardStats } from "@/app/actions/stats";
+import { getLeadSources } from "@/app/actions/sources";
 import {
   type Lead,
   type LeadStatus,
   type Resource,
   type Cadence,
+  type LeadSource,
   type DashboardStats,
   type LeadFormData,
+  type SuppressionReason,
 } from "@/types/database";
 import {
   Users,
   Building2,
-  FolderArchive,
   Workflow,
   Flame,
   MessageSquare,
@@ -44,10 +50,10 @@ export default function HomePage() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
   const [cadences, setCadences] = useState<Cadence[]>([]);
+  const [sources, setSources] = useState<LeadSource[]>([]);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Estados del modal de lead (creación y edición)
   const [isLeadModalOpen, setIsLeadModalOpen] = useState(false);
   const [leadToEdit, setLeadToEdit] = useState<Lead | null>(null);
 
@@ -61,20 +67,21 @@ export default function HomePage() {
     setIsLeadModalOpen(true);
   };
 
-  // Carga reactiva de datos desde Supabase
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [leadsData, resData, cadData, statsData] = await Promise.all([
+      const [leadsData, resData, cadData, srcData, statsData] = await Promise.all([
         getLeads(),
         getResources(),
         getCadences(),
+        getLeadSources(),
         getDashboardStats(),
       ]);
 
       setLeads(leadsData);
       setResources(resData);
       setCadences(cadData);
+      setSources(srcData);
       setStats(statsData);
     } catch (err) {
       console.error("Error al cargar datos de Supabase:", err);
@@ -87,9 +94,7 @@ export default function HomePage() {
     loadData();
   }, [loadData]);
 
-  // Manejador de cambio de estado en Kanban
   const handleStatusChange = async (leadId: string, newStatus: LeadStatus) => {
-    // Actualización optimista local
     setLeads((prev) =>
       prev.map((l) => (l.id === leadId ? { ...l, status: newStatus } : l))
     );
@@ -103,9 +108,7 @@ export default function HomePage() {
     }
   };
 
-  // Manejador para avanzar de paso (+1) en la secuencia
   const handleAdvanceStep = async (leadId: string, nextStep: number) => {
-    // Optimista
     setLeads((prev) =>
       prev.map((l) => {
         if (l.id === leadId && l.enrollment) {
@@ -125,7 +128,6 @@ export default function HomePage() {
     loadData();
   };
 
-  // Manejador para inscribir un lead en una secuencia
   const handleEnrollInSequence = async (leadId: string, cadenceId: string) => {
     const res = await enrollLeadInSequence(leadId, cadenceId);
     if (res.success) {
@@ -135,7 +137,47 @@ export default function HomePage() {
     }
   };
 
-  // Manejador para guardar lead (creación o edición) desde el modal
+  const handleBulkEnroll = async (leadIds: string[], cadenceId: string) => {
+    const res = await bulkEnrollLeadsInSequence(leadIds, cadenceId);
+    if (res.success) {
+      if (res.skippedCount > 0) {
+        alert(
+          `Se inscribieron ${res.enrolledCount} contactos. Se omitieron ${res.skippedCount} por seguridad (rebotes/bajas/MX inválido).`
+        );
+      }
+      await loadData();
+    } else {
+      alert("Error en inscripción masiva: " + res.error);
+    }
+  };
+
+  const handleBulkStatusChange = async (leadIds: string[], newStatus: LeadStatus) => {
+    const res = await bulkUpdateLeadStatus(leadIds, newStatus);
+    if (res.success) {
+      await loadData();
+    } else {
+      alert("Error al actualizar lote: " + res.error);
+    }
+  };
+
+  const handleBulkDelete = async (leadIds: string[]) => {
+    const res = await bulkDeleteLeads(leadIds);
+    if (res.success) {
+      await loadData();
+    } else {
+      alert("Error al eliminar lote: " + res.error);
+    }
+  };
+
+  const handleBulkSuppress = async (leadIds: string[], reason: SuppressionReason) => {
+    const res = await bulkSuppressLeads(leadIds, reason);
+    if (res.success) {
+      await loadData();
+    } else {
+      alert("Error al enviar a blacklist: " + res.error);
+    }
+  };
+
   const handleSaveLead = async (formData: LeadFormData) => {
     const res = leadToEdit
       ? await updateLead(leadToEdit.id, formData)
@@ -147,7 +189,6 @@ export default function HomePage() {
     return res;
   };
 
-  // Manejador de eliminación de lead
   const handleDeleteLead = async (leadId: string) => {
     if (!confirm("¿Deseas eliminar este contacto de la base de datos?")) return;
 
@@ -156,22 +197,14 @@ export default function HomePage() {
     getDashboardStats().then(setStats);
   };
 
-  // Callback cuando se completa una importación CSV
   const handleImportComplete = () => {
     loadData();
-    setActiveTab("kanban");
   };
 
   return (
     <div className="h-screen max-h-screen bg-slate-50 flex flex-col overflow-hidden">
-      {/* Navbar con pestañas y medidor de warmup */}
-      <Navbar
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        quota={stats?.quota}
-      />
+      <Navbar activeTab={activeTab} setActiveTab={setActiveTab} quota={stats?.quota} />
 
-      {/* Main Container que ocupa el 100% del alto restante sin provocar scroll vertical de página */}
       <main className="flex-1 mx-auto w-full max-w-[1750px] px-3 py-2.5 sm:px-4 lg:px-6 flex flex-col min-h-0 space-y-2">
         {/* KPI Bar Resumen Compacto */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 shrink-0">
@@ -220,10 +253,10 @@ export default function HomePage() {
           <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
             <div>
               <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
-                Derivados Ventas
+                Derivados / Brevo
               </span>
               <p className="text-base font-bold text-purple-600 leading-tight">
-                {stats?.assignedToSales ?? 0}
+                {(stats?.assignedToSales ?? 0) + (stats?.addedToMaster ?? 0)}
               </p>
             </div>
             <div className="rounded-md bg-purple-50 p-1.5 text-purple-600">
@@ -260,7 +293,6 @@ export default function HomePage() {
           </div>
         </div>
 
-        {/* Loading Indicator */}
         {isLoading && (
           <div className="flex items-center justify-center gap-2 py-2 text-xs font-medium text-slate-500 shrink-0">
             <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
@@ -268,25 +300,29 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Tab Content que ocupa exactamente el espacio restante sin generar scroll en main */}
         {!isLoading && (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             {activeTab === "kanban" && (
               <KanbanBoard
                 leads={leads}
                 cadences={cadences}
+                sources={sources}
                 onStatusChange={handleStatusChange}
                 onDelete={handleDeleteLead}
                 onEdit={handleOpenEditLead}
                 onNewLead={handleOpenCreateLead}
                 onAdvanceStep={handleAdvanceStep}
                 onEnrollInSequence={handleEnrollInSequence}
+                onBulkEnroll={handleBulkEnroll}
+                onBulkStatusChange={handleBulkStatusChange}
+                onBulkDelete={handleBulkDelete}
+                onBulkSuppress={handleBulkSuppress}
                 onRefresh={loadData}
               />
             )}
 
             {activeTab === "importer" && (
-              <CsvUploader onImportComplete={handleImportComplete} />
+              <CsvUploader sources={sources} onImportComplete={handleImportComplete} />
             )}
 
             {activeTab === "resources" && (
@@ -303,7 +339,6 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Modal para Crear y Modificar Contactos Manualmente */}
         <LeadModal
           isOpen={isLeadModalOpen}
           onClose={() => setIsLeadModalOpen(false)}

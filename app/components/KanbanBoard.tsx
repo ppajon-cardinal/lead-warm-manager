@@ -1,7 +1,14 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
-import { type Lead, type LeadStatus, type Cadence } from "@/types/database";
+import React, { useState, useMemo, useEffect } from "react";
+import {
+  type Lead,
+  type LeadStatus,
+  type Cadence,
+  type LeadSource,
+  type RelevanceTier,
+  type SuppressionReason,
+} from "@/types/database";
 import { LeadCard } from "./LeadCard";
 import {
   Search,
@@ -18,23 +25,29 @@ import {
   SlidersHorizontal,
   Table as TableIcon,
   LayoutGrid,
-  MapPin,
-  Tag,
-  Building2,
-  ChevronDown,
   Edit2,
   Trash2,
+  ShieldAlert,
+  ShieldCheck,
+  ChevronLeft,
+  ChevronRight,
+  Ban,
 } from "lucide-react";
 
 interface KanbanBoardProps {
   leads: Lead[];
   cadences?: Cadence[];
+  sources?: LeadSource[];
   onStatusChange: (leadId: string, newStatus: LeadStatus) => void;
   onDelete: (leadId: string) => void;
   onEdit: (lead: Lead) => void;
   onNewLead: () => void;
   onAdvanceStep?: (leadId: string, nextStep: number) => void;
   onEnrollInSequence?: (leadId: string, cadenceId: string) => void;
+  onBulkEnroll?: (leadIds: string[], cadenceId: string) => Promise<void>;
+  onBulkStatusChange?: (leadIds: string[], newStatus: LeadStatus) => Promise<void>;
+  onBulkDelete?: (leadIds: string[]) => Promise<void>;
+  onBulkSuppress?: (leadIds: string[], reason: SuppressionReason) => Promise<void>;
   onRefresh: () => void;
 }
 
@@ -83,7 +96,7 @@ const COLUMNS: ColumnConfig[] = [
   {
     id: "added_to_master",
     title: "En Base Maestra",
-    subtitle: "CRM central",
+    subtitle: "Listo / Brevo",
     icon: <Database className="h-3.5 w-3.5 text-emerald-500" />,
     headerBorder: "border-emerald-400 text-emerald-900",
     badgeBg: "bg-emerald-100 text-emerald-900",
@@ -98,16 +111,30 @@ const COLUMNS: ColumnConfig[] = [
   },
 ];
 
+const RELEVANCE_STYLES: Record<RelevanceTier, { label: string; cls: string }> = {
+  high: { label: "Alta", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  medium: { label: "Media", cls: "bg-blue-50 text-blue-700 border-blue-200" },
+  low: { label: "Baja", cls: "bg-slate-100 text-slate-600 border-slate-200" },
+  competitor: { label: "DMC", cls: "bg-rose-50 text-rose-700 border-rose-200" },
+  unscored: { label: "—", cls: "bg-slate-50 text-slate-400 border-slate-200" },
+};
+
+const PAGE_SIZE = 50;
+
 export function KanbanBoard({
   leads,
   cadences = [],
+  sources = [],
   onStatusChange,
   onDelete,
   onEdit,
   onNewLead,
   onAdvanceStep,
   onEnrollInSequence,
-  onRefresh,
+  onBulkEnroll,
+  onBulkStatusChange,
+  onBulkDelete,
+  onBulkSuppress,
 }: KanbanBoardProps) {
   // Filtros Elásticos
   const [searchTerm, setSearchTerm] = useState("");
@@ -115,15 +142,23 @@ export function KanbanBoard({
   const [countryFilter, setCountryFilter] = useState<string>("all");
   const [interestFilter, setInterestFilter] = useState<string>("all");
   const [sequenceFilter, setSequenceFilter] = useState<string>("all");
+  const [sourceFilter, setSourceFilter] = useState<string>("all");
+  const [relevanceFilter, setRelevanceFilter] = useState<string>("all");
 
-  // Opciones de vista: "compact" (por defecto) | "expanded" | "table"
-  const [viewMode, setViewMode] = useState<"compact" | "expanded" | "table">("compact");
+  // Opciones de vista: "table" | "compact" | "expanded"
+  const [viewMode, setViewMode] = useState<"compact" | "expanded" | "table">("table");
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Selección masiva en vista tabla
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isBulkEnrollOpen, setIsBulkEnrollOpen] = useState(false);
+  const [bulkCadenceId, setBulkCadenceId] = useState<string>("");
+  const [isBulkBusy, setIsBulkBusy] = useState(false);
 
   const [draggedOverCol, setDraggedOverCol] = useState<LeadStatus | null>(null);
   const [enrollModalLead, setEnrollModalLead] = useState<Lead | null>(null);
   const [selectedCadenceId, setSelectedCadenceId] = useState<string>("");
 
-  // Extracción dinámica de países e intereses existentes para los filtros
   const availableCountries = useMemo(() => {
     const set = new Set<string>();
     leads.forEach((l) => {
@@ -143,54 +178,165 @@ export function KanbanBoard({
   // Filtrado elástico reactivo
   const filteredLeads = useMemo(() => {
     return leads.filter((lead) => {
-      // Filtro idioma
       if (languageFilter !== "all" && lead.preferred_language !== languageFilter) {
         return false;
       }
-      // Filtro país
       if (
         countryFilter !== "all" &&
         (lead.company?.country || "").toLowerCase() !== countryFilter.toLowerCase()
       ) {
         return false;
       }
-      // Filtro interés
       if (
         interestFilter !== "all" &&
         !lead.interests.some((t) => t.toLowerCase() === interestFilter.toLowerCase())
       ) {
         return false;
       }
-      // Filtro secuencia
+      if (sourceFilter !== "all") {
+        if (sourceFilter === "none" && lead.source_id) return false;
+        if (sourceFilter !== "none" && lead.source_id !== sourceFilter) return false;
+      }
+      if (relevanceFilter !== "all" && (lead.relevance_tier || "unscored") !== relevanceFilter) {
+        return false;
+      }
       if (sequenceFilter !== "all") {
         if (sequenceFilter === "none" && lead.enrollment) return false;
-        if (
-          sequenceFilter !== "none" &&
-          lead.enrollment?.cadence_id !== sequenceFilter
-        ) {
+        if (sequenceFilter !== "none" && lead.enrollment?.cadence_id !== sequenceFilter) {
           return false;
         }
       }
-      // Búsqueda libre
       if (searchTerm.trim()) {
         const term = searchTerm.toLowerCase();
         const fullName = `${lead.first_name} ${lead.last_name || ""}`.toLowerCase();
         const email = lead.email.toLowerCase();
         const company = (lead.company?.name || "").toLowerCase();
         const country = (lead.company?.country || "").toLowerCase();
+        const ig = (lead.instagram_handle || "").toLowerCase();
 
         const match =
           fullName.includes(term) ||
           email.includes(term) ||
           company.includes(term) ||
           country.includes(term) ||
+          ig.includes(term) ||
           lead.interests.some((t) => t.toLowerCase().includes(term));
 
         if (!match) return false;
       }
       return true;
     });
-  }, [leads, languageFilter, countryFilter, interestFilter, sequenceFilter, searchTerm]);
+  }, [
+    leads,
+    languageFilter,
+    countryFilter,
+    interestFilter,
+    sourceFilter,
+    relevanceFilter,
+    sequenceFilter,
+    searchTerm,
+  ]);
+
+  // Resetear paginación al cambiar filtros
+  useEffect(() => {
+    setCurrentPage(1);
+    setSelectedIds(new Set());
+  }, [
+    searchTerm,
+    languageFilter,
+    countryFilter,
+    interestFilter,
+    sourceFilter,
+    relevanceFilter,
+    sequenceFilter,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredLeads.length / PAGE_SIZE));
+  const paginatedLeads = useMemo(() => {
+    const start = (currentPage - 1) * PAGE_SIZE;
+    return filteredLeads.slice(start, start + PAGE_SIZE);
+  }, [filteredLeads, currentPage]);
+
+  const allOnPageSelected =
+    paginatedLeads.length > 0 && paginatedLeads.every((l) => selectedIds.has(l.id));
+
+  const toggleSelectOne = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectPage = () => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allOnPageSelected) {
+        paginatedLeads.forEach((l) => next.delete(l.id));
+      } else {
+        paginatedLeads.forEach((l) => next.add(l.id));
+      }
+      return next;
+    });
+  };
+
+  const selectAllFiltered = () => {
+    setSelectedIds(new Set(filteredLeads.map((l) => l.id)));
+  };
+
+  const handleBulkEnrollConfirm = async () => {
+    if (!onBulkEnroll || !bulkCadenceId || selectedIds.size === 0) return;
+    setIsBulkBusy(true);
+    try {
+      await onBulkEnroll(Array.from(selectedIds), bulkCadenceId);
+      setSelectedIds(new Set());
+      setIsBulkEnrollOpen(false);
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
+
+  const handleBulkStatus = async (status: LeadStatus) => {
+    if (!onBulkStatusChange || selectedIds.size === 0) return;
+    setIsBulkBusy(true);
+    try {
+      await onBulkStatusChange(Array.from(selectedIds), status);
+      setSelectedIds(new Set());
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
+
+  const handleBulkSuppressAction = async (reason: SuppressionReason) => {
+    if (!onBulkSuppress || selectedIds.size === 0) return;
+    if (
+      !confirm(
+        `¿Enviar ${selectedIds.size} contacto(s) a la lista de supresión (blacklist)? Nunca volverán a ser importados ni contactados.`
+      )
+    ) {
+      return;
+    }
+    setIsBulkBusy(true);
+    try {
+      await onBulkSuppress(Array.from(selectedIds), reason);
+      setSelectedIds(new Set());
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
+
+  const handleBulkDeleteAction = async () => {
+    if (!onBulkDelete || selectedIds.size === 0) return;
+    if (!confirm(`¿Eliminar definitivamente ${selectedIds.size} contacto(s)?`)) return;
+    setIsBulkBusy(true);
+    try {
+      await onBulkDelete(Array.from(selectedIds));
+      setSelectedIds(new Set());
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
 
   const handleEnrollSubmit = () => {
     if (!enrollModalLead || !selectedCadenceId || !onEnrollInSequence) return;
@@ -204,6 +350,8 @@ export function KanbanBoard({
     languageFilter !== "all" ||
     countryFilter !== "all" ||
     interestFilter !== "all" ||
+    sourceFilter !== "all" ||
+    relevanceFilter !== "all" ||
     sequenceFilter !== "all";
 
   const clearFilters = () => {
@@ -211,6 +359,8 @@ export function KanbanBoard({
     setLanguageFilter("all");
     setCountryFilter("all");
     setInterestFilter("all");
+    setSourceFilter("all");
+    setRelevanceFilter("all");
     setSequenceFilter("all");
   };
 
@@ -220,58 +370,57 @@ export function KanbanBoard({
       <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs space-y-2 shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           {/* Input de Búsqueda rápida */}
-          <div className="relative flex-1 min-w-[240px] max-w-md">
+          <div className="relative flex-1 min-w-[220px] max-w-md">
             <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
             <input
               type="text"
-              placeholder="Buscar email, empresa, contacto o tags..."
+              placeholder="Buscar email, @instagram, empresa, país o tags..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
             />
           </div>
 
-          {/* Switch de Vistas (Compacta / Expandida / Tabla Lista) */}
+          {/* Switch de Vistas */}
           <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-xs">
             <button
-              onClick={() => setViewMode("compact")}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all ${
-                viewMode === "compact"
-                  ? "bg-white text-indigo-700 shadow-2xs font-bold"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-              title="Vista compacta (óptima para 300+ leads)"
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span>Compacta</span>
-            </button>
-            <button
-              onClick={() => setViewMode("expanded")}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all ${
-                viewMode === "expanded"
-                  ? "bg-white text-indigo-700 shadow-2xs font-bold"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-              title="Vista detallada con tags completos"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Detallada</span>
-            </button>
-            <button
               onClick={() => setViewMode("table")}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all ${
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                 viewMode === "table"
                   ? "bg-white text-indigo-700 shadow-2xs font-bold"
                   : "text-slate-600 hover:text-slate-900"
               }`}
-              title="Vista en tabla para segmentación masiva"
+              title="Vista en tabla con selección y acciones masivas"
             >
               <TableIcon className="h-3.5 w-3.5" />
-              <span>Lista / Tabla</span>
+              <span>Tabla Masiva</span>
+            </button>
+            <button
+              onClick={() => setViewMode("compact")}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                viewMode === "compact"
+                  ? "bg-white text-indigo-700 shadow-2xs font-bold"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+              title="Kanban compacto"
+            >
+              <LayoutGrid className="h-3.5 w-3.5" />
+              <span>Kanban</span>
+            </button>
+            <button
+              onClick={() => setViewMode("expanded")}
+              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
+                viewMode === "expanded"
+                  ? "bg-white text-indigo-700 shadow-2xs font-bold"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+              title="Kanban detallado"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Detallado</span>
             </button>
           </div>
 
-          {/* Botón Nuevo Contacto */}
           <button
             onClick={onNewLead}
             className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs px-3 py-1.5 rounded-lg transition-all shadow-2xs cursor-pointer shrink-0"
@@ -287,6 +436,34 @@ export function KanbanBoard({
             <Filter className="h-3 w-3" />
             <span>Filtros:</span>
           </div>
+
+          {/* Filtro Fuente */}
+          <select
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+          >
+            <option value="all">Fuente: Todas</option>
+            {sources.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Filtro Afinidad */}
+          <select
+            value={relevanceFilter}
+            onChange={(e) => setRelevanceFilter(e.target.value)}
+            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+          >
+            <option value="all">Afinidad: Todas</option>
+            <option value="high">Alta (Latam)</option>
+            <option value="medium">Media</option>
+            <option value="low">Baja (Otras regiones)</option>
+            <option value="competitor">Posible DMC</option>
+            <option value="unscored">Sin evaluar</option>
+          </select>
 
           {/* Filtro Idioma */}
           <select
@@ -306,7 +483,7 @@ export function KanbanBoard({
           <select
             value={countryFilter}
             onChange={(e) => setCountryFilter(e.target.value)}
-            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer max-w-[150px]"
+            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
           >
             <option value="all">País: Todos</option>
             {availableCountries.map((c) => (
@@ -320,12 +497,12 @@ export function KanbanBoard({
           <select
             value={interestFilter}
             onChange={(e) => setInterestFilter(e.target.value)}
-            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer max-w-[150px]"
+            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
           >
             <option value="all">Interés: Todos</option>
-            {availableInterests.map((t) => (
-              <option key={t} value={t}>
-                {t}
+            {availableInterests.map((i) => (
+              <option key={i} value={i}>
+                #{i}
               </option>
             ))}
           </select>
@@ -334,13 +511,13 @@ export function KanbanBoard({
           <select
             value={sequenceFilter}
             onChange={(e) => setSequenceFilter(e.target.value)}
-            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer max-w-[160px]"
+            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
           >
             <option value="all">Secuencia: Todas</option>
             <option value="none">Sin secuencia</option>
-            {cadences.map((cad) => (
-              <option key={cad.id} value={cad.id}>
-                {cad.name}
+            {cadences.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
               </option>
             ))}
           </select>
@@ -348,26 +525,108 @@ export function KanbanBoard({
           {hasActiveFilters && (
             <button
               onClick={clearFilters}
-              className="text-[10px] text-rose-600 hover:text-rose-800 font-semibold px-2 py-0.5 rounded border border-rose-200 bg-rose-50 cursor-pointer"
+              className="flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 transition-colors cursor-pointer"
             >
-              Limpiar filtros
+              <X className="h-3 w-3" />
+              <span>Limpiar</span>
             </button>
           )}
 
-          <div className="ml-auto text-[11px] text-slate-500 font-medium">
+          <span className="ml-auto text-[11px] font-semibold text-slate-500">
             Mostrando <strong className="text-slate-800">{filteredLeads.length}</strong> de{" "}
-            {leads.length} leads
-          </div>
+            {leads.length}
+          </span>
         </div>
       </div>
 
-      {/* VISTA 1 & 2: KANBAN (Compacta o Expandida) */}
+      {/* Barra de Acciones Masivas (cuando hay filas seleccionadas en Tabla) */}
+      {viewMode === "table" && selectedIds.size > 0 && (
+        <div className="bg-indigo-900 text-white px-4 py-2 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm shrink-0">
+          <div className="flex items-center gap-3">
+            <span className="font-bold">
+              {selectedIds.size} seleccionado{selectedIds.size !== 1 ? "s" : ""}
+            </span>
+            {selectedIds.size < filteredLeads.length && (
+              <button
+                onClick={selectAllFiltered}
+                className="underline text-indigo-200 hover:text-white text-[11px] cursor-pointer"
+              >
+                Seleccionar los {filteredLeads.length} filtrados
+              </button>
+            )}
+            <button
+              onClick={() => setSelectedIds(new Set())}
+              className="text-indigo-200 hover:text-white text-[11px] cursor-pointer"
+            >
+              Deseleccionar
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {cadences.length > 0 && (
+              <button
+                disabled={isBulkBusy}
+                onClick={() => {
+                  setBulkCadenceId(cadences[0]?.id || "");
+                  setIsBulkEnrollOpen(true);
+                }}
+                className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold px-3 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Workflow className="h-3.5 w-3.5" />
+                <span>Inscribir en Secuencia</span>
+              </button>
+            )}
+
+            <select
+              disabled={isBulkBusy}
+              defaultValue=""
+              onChange={(e) => {
+                if (e.target.value) {
+                  handleBulkStatus(e.target.value as LeadStatus);
+                  e.target.value = "";
+                }
+              }}
+              className="bg-indigo-800 border border-indigo-700 text-white rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer"
+            >
+              <option value="" disabled>
+                Cambiar Estado...
+              </option>
+              <option value="new">Sin Iniciar</option>
+              <option value="replied">Respondió</option>
+              <option value="assigned_to_sales">Derivado Comercial</option>
+              <option value="added_to_master">En Base Maestra (Brevo)</option>
+              <option value="unresponsive">Sin Respuesta</option>
+            </select>
+
+            <button
+              disabled={isBulkBusy}
+              onClick={() => handleBulkSuppressAction("manual_block")}
+              className="flex items-center gap-1 bg-rose-600 hover:bg-rose-700 text-white font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              title="Agregar a lista de supresión para no volver a contactar"
+            >
+              <Ban className="h-3.5 w-3.5" />
+              <span>Blacklist</span>
+            </button>
+
+            <button
+              disabled={isBulkBusy}
+              onClick={handleBulkDeleteAction}
+              className="flex items-center gap-1 bg-slate-700 hover:bg-slate-600 text-white font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Eliminar</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* VISTAS PRINCIPALES */}
       {viewMode !== "table" ? (
-        <div className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden rounded-xl border border-slate-200/80 bg-slate-100/50 p-2">
-          <div className="flex gap-3 h-full items-stretch min-w-max">
+        <div className="flex-1 min-h-0 overflow-x-auto pb-2">
+          <div className="flex h-full gap-2.5 min-w-[1200px]">
             {COLUMNS.map((col) => {
               const colLeads = filteredLeads.filter((l) => l.status === col.id);
-              const isTarget = draggedOverCol === col.id;
+              const isOver = draggedOverCol === col.id;
 
               return (
                 <div
@@ -376,49 +635,41 @@ export function KanbanBoard({
                     e.preventDefault();
                     setDraggedOverCol(col.id);
                   }}
-                  onDragLeave={() => {
-                    setDraggedOverCol(null);
-                  }}
+                  onDragLeave={() => setDraggedOverCol(null)}
                   onDrop={(e) => {
                     e.preventDefault();
-                    const leadId = e.dataTransfer.getData("text/plain");
-                    if (leadId) {
-                      onStatusChange(leadId, col.id);
-                    }
                     setDraggedOverCol(null);
+                    const leadId = e.dataTransfer.getData("leadId");
+                    if (leadId) onStatusChange(leadId, col.id);
                   }}
-                  className={`w-[260px] lg:w-[275px] xl:w-[285px] shrink-0 flex flex-col rounded-xl border transition-all ${
-                    isTarget
-                      ? "bg-indigo-50/80 border-indigo-500 ring-2 ring-indigo-400"
-                      : "bg-slate-100/90 border-slate-200/80"
-                  } p-2.5 h-full min-h-0`}
+                  className={`flex-1 flex flex-col rounded-xl border bg-slate-100/70 transition-colors min-w-[205px] ${
+                    isOver ? "border-indigo-500 bg-indigo-50/40" : "border-slate-200/80"
+                  }`}
                 >
-                  {/* Cabecera de la columna */}
-                  <div className={`pb-2 mb-2 border-b-2 ${col.headerBorder} shrink-0`}>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 font-bold text-xs">
-                        {col.icon}
-                        <span>{col.title}</span>
+                  <div
+                    className={`p-2.5 bg-white rounded-t-xl border-b-2 ${col.headerBorder} flex items-center justify-between shrink-0`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {col.icon}
+                      <div className="truncate">
+                        <h3 className="text-xs font-bold leading-tight truncate">{col.title}</h3>
+                        <p className="text-[10px] text-slate-500 truncate">{col.subtitle}</p>
                       </div>
-                      <span
-                        className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${col.badgeBg}`}
-                      >
-                        {colLeads.length}
-                      </span>
                     </div>
-                    <p className="text-[10px] text-slate-500 mt-0.5 truncate">
-                      {col.subtitle}
-                    </p>
+                    <span
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${col.badgeBg}`}
+                    >
+                      {colLeads.length}
+                    </span>
                   </div>
 
-                  {/* Lista de tarjetas con scroll vertical interno exclusivo */}
-                  <div className="space-y-2 flex-1 overflow-y-auto pr-1 min-h-0 scrollbar-thin">
+                  <div className="flex-1 overflow-y-auto p-2 space-y-2 scrollbar-thin">
                     {colLeads.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center py-10 text-center text-slate-400 border-2 border-dashed border-slate-200/90 rounded-lg my-1">
-                        <p className="text-[11px]">Soltar aquí</p>
+                      <div className="h-24 flex items-center justify-center text-[11px] text-slate-400 text-center px-3 border border-dashed border-slate-200 rounded-lg">
+                        Sin contactos en esta etapa
                       </div>
                     ) : (
-                      colLeads.map((lead) => (
+                      colLeads.slice(0, 100).map((lead) => (
                         <div key={lead.id} className="relative">
                           <LeadCard
                             lead={lead}
@@ -428,7 +679,6 @@ export function KanbanBoard({
                             onAdvanceStep={onAdvanceStep}
                           />
 
-                          {/* Botón rápido para asignar secuencia en "Sin Iniciar" */}
                           {col.id === "new" && !lead.enrollment && cadences.length > 0 && (
                             <button
                               onClick={() => {
@@ -451,111 +701,203 @@ export function KanbanBoard({
           </div>
         </div>
       ) : (
-        /* VISTA 3: TABLA DE ALTA DENSIDAD PARA 300+ LEADS */
+        /* VISTA TABLA PAGINADA CON ACCIONES MASIVAS */
         <div className="flex-1 min-h-0 bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
           <div className="overflow-x-auto overflow-y-auto flex-1 scrollbar-thin">
             <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
               <thead className="bg-slate-50 font-semibold text-slate-700 sticky top-0 z-10">
                 <tr>
-                  <th className="px-3.5 py-2.5">Email</th>
-                  <th className="px-3.5 py-2.5">Contacto</th>
-                  <th className="px-3.5 py-2.5">Agencia / Empresa</th>
-                  <th className="px-3.5 py-2.5">País</th>
-                  <th className="px-3.5 py-2.5">Idioma</th>
-                  <th className="px-3.5 py-2.5">Estado</th>
-                  <th className="px-3.5 py-2.5">Secuencia & Paso</th>
-                  <th className="px-3.5 py-2.5">Intereses</th>
-                  <th className="px-3.5 py-2.5 text-right">Acciones</th>
+                  <th className="px-3 py-2.5 w-8">
+                    <input
+                      type="checkbox"
+                      checked={allOnPageSelected}
+                      onChange={toggleSelectPage}
+                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                    />
+                  </th>
+                  <th className="px-3 py-2.5">Email & Validación</th>
+                  <th className="px-3 py-2.5">Agencia / @IG</th>
+                  <th className="px-3 py-2.5">País / Idioma</th>
+                  <th className="px-3 py-2.5">Afinidad</th>
+                  <th className="px-3 py-2.5">Fuente</th>
+                  <th className="px-3 py-2.5">Estado</th>
+                  <th className="px-3 py-2.5">Secuencia</th>
+                  <th className="px-3 py-2.5 text-right">Acciones</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
-                {filteredLeads.map((lead) => (
-                  <tr key={lead.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-3.5 py-2 font-mono font-medium text-slate-900">
-                      {lead.email}
-                    </td>
-                    <td className="px-3.5 py-2 font-medium">
-                      {lead.first_name || lead.last_name
-                        ? `${lead.first_name} ${lead.last_name || ""}`.trim()
-                        : "—"}
-                    </td>
-                    <td className="px-3.5 py-2">{lead.company?.name || "—"}</td>
-                    <td className="px-3.5 py-2">{lead.company?.country || "—"}</td>
-                    <td className="px-3.5 py-2">
-                      <span className="font-bold text-[10px] uppercase bg-slate-100 px-1.5 py-0.5 rounded">
-                        {lead.preferred_language}
-                      </span>
-                    </td>
-                    <td className="px-3.5 py-2">
-                      <select
-                        value={lead.status}
-                        onChange={(e) =>
-                          onStatusChange(lead.id, e.target.value as LeadStatus)
-                        }
-                        className="text-[11px] font-medium bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 cursor-pointer"
-                      >
-                        <option value="new">Sin Iniciar</option>
-                        <option value="in_sequence">En Calentamiento</option>
-                        <option value="replied">Respondió</option>
-                        <option value="assigned_to_sales">Derivado Comercial</option>
-                        <option value="added_to_master">En Base Maestra</option>
-                        <option value="unresponsive">Sin Respuesta</option>
-                      </select>
-                    </td>
-                    <td className="px-3.5 py-2">
-                      {lead.enrollment ? (
-                        <div className="flex items-center gap-1.5 text-[11px] text-amber-900 font-medium">
-                          <span className="truncate max-w-[120px]">
-                            {lead.enrollment.cadence_name}
-                          </span>
-                          <span className="bg-amber-100 text-amber-900 px-1 rounded text-[10px] font-bold">
-                            {lead.enrollment.current_step_order}/
-                            {lead.enrollment.total_steps}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400 text-[11px]">Sin asignar</span>
-                      )}
-                    </td>
-                    <td className="px-3.5 py-2">
-                      <div className="flex flex-wrap gap-1">
-                        {(lead.interests || []).slice(0, 2).map((t, i) => (
-                          <span
-                            key={i}
-                            className="bg-slate-100 text-slate-600 px-1 text-[10px] rounded"
-                          >
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="px-3.5 py-2 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => onEdit(lead)}
-                          className="text-slate-400 hover:text-indigo-600 p-1 cursor-pointer"
-                          title="Editar"
-                        >
-                          <Edit2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          onClick={() => onDelete(lead.id)}
-                          className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
-                          title="Eliminar"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                {paginatedLeads.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
+                      No hay contactos que coincidan con los filtros actuales.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  paginatedLeads.map((lead) => {
+                    const rel = RELEVANCE_STYLES[lead.relevance_tier || "unscored"];
+                    const isSelected = selectedIds.has(lead.id);
+                    return (
+                      <tr
+                        key={lead.id}
+                        className={`transition-colors ${
+                          isSelected ? "bg-indigo-50/50" : "hover:bg-slate-50/80"
+                        }`}
+                      >
+                        <td className="px-3 py-2">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => toggleSelectOne(lead.id)}
+                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
+                          />
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-1.5">
+                            {lead.validation_status === "valid_mx" ? (
+                              <span title="MX Válido">
+                                <ShieldCheck className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                              </span>
+                            ) : lead.validation_status === "invalid_mx" ||
+                              lead.validation_status === "suppressed" ? (
+                              <span title={`Estado: ${lead.validation_status}`}>
+                                <ShieldAlert className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                              </span>
+                            ) : null}
+                            <span className="font-mono font-medium text-slate-900">
+                              {lead.email}
+                            </span>
+                          </div>
+                          {(lead.first_name || lead.last_name) && (
+                            <div className="text-[10px] text-slate-500">
+                              {`${lead.first_name} ${lead.last_name || ""}`.trim()}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <div className="font-medium text-slate-800">
+                            {lead.company?.name || "—"}
+                          </div>
+                          {lead.instagram_handle && (
+                            <a
+                              href={`https://instagram.com/${lead.instagram_handle}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[10px] text-indigo-600 hover:underline"
+                            >
+                              @{lead.instagram_handle}
+                            </a>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <span>{lead.company?.country || "—"}</span>
+                          <span className="ml-1.5 font-bold text-[10px] uppercase bg-slate-100 px-1.5 py-0.5 rounded">
+                            {lead.preferred_language}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2">
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${rel.cls}`}
+                            title={lead.relevance_reason || ""}
+                          >
+                            {rel.label}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2 text-[11px] text-slate-600">
+                          <div>{lead.source?.name || "—"}</div>
+                          {lead.import_batch?.name && (
+                            <div className="text-[10px] text-slate-400 truncate max-w-[120px]">
+                              {lead.import_batch.name}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <select
+                            value={lead.status}
+                            onChange={(e) =>
+                              onStatusChange(lead.id, e.target.value as LeadStatus)
+                            }
+                            className="text-[11px] font-medium bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 cursor-pointer"
+                          >
+                            <option value="new">Sin Iniciar</option>
+                            <option value="in_sequence">En Calentamiento</option>
+                            <option value="replied">Respondió</option>
+                            <option value="assigned_to_sales">Derivado Comercial</option>
+                            <option value="added_to_master">En Base Maestra</option>
+                            <option value="unresponsive">Sin Respuesta</option>
+                            <option value="bounced">Rebotado</option>
+                            <option value="unsubscribed">Baja</option>
+                          </select>
+                        </td>
+                        <td className="px-3 py-2">
+                          {lead.enrollment ? (
+                            <div className="flex items-center gap-1.5 text-[11px] text-amber-900 font-medium">
+                              <span className="truncate max-w-[110px]">
+                                {lead.enrollment.cadence_name}
+                              </span>
+                              <span className="bg-amber-100 text-amber-900 px-1 rounded text-[10px] font-bold">
+                                {lead.enrollment.current_step_order}/
+                                {lead.enrollment.total_steps}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400 text-[11px]">Sin asignar</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              onClick={() => onEdit(lead)}
+                              className="text-slate-400 hover:text-indigo-600 p-1 cursor-pointer"
+                              title="Editar"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              onClick={() => onDelete(lead.id)}
+                              className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
+                              title="Eliminar"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
+          </div>
+
+          {/* Footer de Paginación */}
+          <div className="border-t border-slate-200 bg-slate-50 px-4 py-2 flex items-center justify-between text-xs text-slate-600 shrink-0">
+            <span>
+              Página <strong>{currentPage}</strong> de <strong>{totalPages}</strong> (
+              {filteredLeads.length} contactos)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                <span>Anterior</span>
+              </button>
+              <button
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+              >
+                <span>Siguiente</span>
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Modal: Inscribir en Secuencia */}
+      {/* Modal: Inscribir Lead Individual en Secuencia */}
       {enrollModalLead && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
@@ -573,9 +915,8 @@ export function KanbanBoard({
             </div>
 
             <p className="text-xs text-slate-600">
-              Inscribir a{" "}
-              <strong className="text-slate-900">{enrollModalLead.email}</strong> en un
-              flujo de calentamiento automático:
+              Inscribir a <strong className="text-slate-900">{enrollModalLead.email}</strong> en un
+              flujo de calentamiento:
             </p>
 
             <div>
@@ -609,6 +950,66 @@ export function KanbanBoard({
                 className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
               >
                 Comenzar desde Paso 1
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Inscripción Masiva en Secuencia */}
+      {isBulkEnrollOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Workflow className="h-4 w-4 text-amber-600" />
+                Inscripción Masiva ({selectedIds.size} contactos)
+              </h3>
+              <button
+                onClick={() => setIsBulkEnrollOpen(false)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600">
+              Los contactos con estado <em>Rebotado</em>, <em>Baja</em>, <em>Respondió</em> o{" "}
+              <em>MX Inválido</em> se omitirán automáticamente para proteger tu dominio.
+            </p>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                Selecciona la secuencia de calentamiento:
+              </label>
+              <select
+                value={bulkCadenceId}
+                onChange={(e) => setBulkCadenceId(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+              >
+                {cadences.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.steps?.length || 0} pasos)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                onClick={() => setIsBulkEnrollOpen(false)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={isBulkBusy}
+                onClick={handleBulkEnrollConfirm}
+                className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {isBulkBusy ? "Inscribiendo..." : `Inscribir ${selectedIds.size} contactos`}
               </button>
             </div>
           </div>

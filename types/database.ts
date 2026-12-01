@@ -11,8 +11,32 @@ export type LeadStatus =
   | 'in_sequence'         // En Calentamiento (Secuencia Activa)
   | 'replied'             // Respondió / Interesado
   | 'assigned_to_sales'   // Derivado a Comercial
-  | 'added_to_master'     // En Base Maestra
-  | 'unresponsive';       // Sin Respuesta / Finalizado
+  | 'added_to_master'     // En Base Maestra (Brevo)
+  | 'unresponsive'        // Sin Respuesta / Finalizado
+  | 'bounced'             // Rebotado (Inválido)
+  | 'unsubscribed';       // Dado de Baja
+
+export type EmailValidationStatus =
+  | 'pending'
+  | 'valid_mx'
+  | 'invalid_mx'
+  | 'role_blocked'
+  | 'suppressed';
+
+export type RelevanceTier =
+  | 'high'
+  | 'medium'
+  | 'low'
+  | 'competitor'
+  | 'unscored';
+
+export type SuppressionReason =
+  | 'bounced'
+  | 'unsubscribed'
+  | 'complained'
+  | 'manual_block'
+  | 'invalid_mx'
+  | 'competitor';
 
 export type CadenceChannel = 'email' | 'linkedin_manual';
 
@@ -31,6 +55,40 @@ export type OutreachStatus =
   | 'bounced'
   | 'failed'
   | 'completed_manual';
+
+export interface LeadSource {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  annual_cost_usd: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ImportBatch {
+  id: string;
+  source_id: string | null;
+  name: string;
+  filename: string | null;
+  total_rows: number;
+  valid_rows: number;
+  mx_valid_rows: number;
+  mx_invalid_rows: number;
+  suppressed_rows: number;
+  duplicate_rows: number;
+  notes: string | null;
+  created_at: string;
+  source?: LeadSource;
+}
+
+export interface SuppressionEntry {
+  id: string;
+  email: string;
+  reason: SuppressionReason;
+  source_note: string | null;
+  created_at: string;
+}
 
 export interface Company {
   id: string;
@@ -52,20 +110,41 @@ export interface Resource {
   updated_at: string;
 }
 
+export interface LeadMetadata {
+  biography?: string;
+  followers?: number;
+  phone_extension?: string;
+  [key: string]: unknown;
+}
+
 export interface Lead {
   id: string;
   company_id: string | null;
+  source_id?: string | null;
+  import_batch_id?: string | null;
   first_name: string;
   last_name: string | null;
   email: string;
+  phone?: string | null;
+  instagram_handle?: string | null;
   linkedin_url: string | null;
   preferred_language: 'en' | 'es' | 'pt' | 'de' | 'fr';
   interests: string[];
   status: LeadStatus;
+  validation_status?: EmailValidationStatus;
+  relevance_tier?: RelevanceTier;
+  relevance_reason?: string | null;
+  brevo_contact_id?: string | null;
+  brevo_synced_at?: string | null;
+  unsubscribed_at?: string | null;
+  replied_at?: string | null;
+  metadata?: LeadMetadata;
   notes: string | null;
   created_at: string;
   updated_at: string;
   company?: Company;
+  source?: LeadSource;
+  import_batch?: ImportBatch;
   enrollment?: {
     cadence_id: string;
     cadence_name: string;
@@ -145,9 +224,13 @@ export interface DomainWarmupSettings {
 // Interfaces auxiliares para Server Actions y UI
 export interface ImportBatchResult {
   success: boolean;
+  batchId?: string;
   insertedCount: number;
   updatedCount: number;
   skippedCount: number;
+  suppressedCount: number;
+  mxValidCount: number;
+  mxInvalidCount: number;
   createdCompaniesCount: number;
   error?: string;
 }
@@ -182,6 +265,10 @@ export interface DashboardStats {
   assignedToSales: number;
   addedToMaster: number;
   unresponsive: number;
+  bounced: number;
+  unsubscribed: number;
+  mxValidLeads: number;
+  highRelevanceLeads: number;
   totalCompanies: number;
   totalResources: number;
   totalCadences: number;
@@ -197,6 +284,8 @@ export interface LeadFormData {
   email: string;
   first_name?: string;
   last_name?: string;
+  phone?: string;
+  instagram_handle?: string;
   company_name?: string;
   company_website?: string;
   company_country?: string;
@@ -205,5 +294,6 @@ export interface LeadFormData {
   interests?: string[];
   notes?: string;
   status?: LeadStatus;
+  source_id?: string;
   cadence_id?: string;
 }

@@ -6,15 +6,23 @@ import { type DashboardStats } from "@/types/database";
 
 export async function getDashboardStats(): Promise<DashboardStats> {
   try {
-    const [leadsRes, companiesRes, resourcesRes, cadencesRes, quotaRes] = await Promise.all([
-      supabaseAdmin.from("leads").select("status"),
+    let leadsRes = await supabaseAdmin
+      .from("leads")
+      .select("status, validation_status, relevance_tier");
+
+    if (leadsRes.error) {
+      // Fallback si la migración 002 aún no se ejecutó
+      leadsRes = await supabaseAdmin.from("leads").select("status") as any;
+    }
+
+    const [companiesRes, resourcesRes, cadencesRes, quotaRes] = await Promise.all([
       supabaseAdmin.from("companies").select("id", { count: "exact", head: true }),
       supabaseAdmin.from("resources").select("id", { count: "exact", head: true }),
       supabaseAdmin.from("cadences").select("id", { count: "exact", head: true }),
       checkDailyEmailQuota(),
     ]);
 
-    const leads = leadsRes.data || [];
+    const leads = (leadsRes.data as any[]) || [];
     const totalLeads = leads.length;
 
     const statusCounts = {
@@ -24,13 +32,20 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       assigned_to_sales: 0,
       added_to_master: 0,
       unresponsive: 0,
+      bounced: 0,
+      unsubscribed: 0,
     };
+
+    let mxValidLeads = 0;
+    let highRelevanceLeads = 0;
 
     leads.forEach((l) => {
       const s = l.status as keyof typeof statusCounts;
       if (statusCounts[s] !== undefined) {
         statusCounts[s]++;
       }
+      if (l.validation_status === "valid_mx") mxValidLeads++;
+      if (l.relevance_tier === "high") highRelevanceLeads++;
     });
 
     return {
@@ -41,6 +56,10 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       assignedToSales: statusCounts.assigned_to_sales,
       addedToMaster: statusCounts.added_to_master,
       unresponsive: statusCounts.unresponsive,
+      bounced: statusCounts.bounced,
+      unsubscribed: statusCounts.unsubscribed,
+      mxValidLeads,
+      highRelevanceLeads,
       totalCompanies: companiesRes.count || 0,
       totalResources: resourcesRes.count || 0,
       totalCadences: cadencesRes.count || 0,
@@ -61,6 +80,10 @@ export async function getDashboardStats(): Promise<DashboardStats> {
       assignedToSales: 0,
       addedToMaster: 0,
       unresponsive: 0,
+      bounced: 0,
+      unsubscribed: 0,
+      mxValidLeads: 0,
+      highRelevanceLeads: 0,
       totalCompanies: 0,
       totalResources: 0,
       totalCadences: 0,
