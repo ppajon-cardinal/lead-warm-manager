@@ -1,4 +1,4 @@
-import { supabaseAdmin } from "./supabase";
+import { query } from "./db";
 
 export interface WarmupConfig {
   initialDailyLimit: number;
@@ -49,7 +49,7 @@ export interface LimitCheckResult {
 
 /**
  * Comprueba si el sistema ha alcanzado la cuota de envío de las últimas 24 horas
- * consultando la tabla `outreach_logs` en Supabase.
+ * consultando la tabla `outreach_logs` en PostgreSQL.
  */
 export async function checkDailyEmailQuota(
   customLimit?: number
@@ -59,24 +59,14 @@ export async function checkDailyEmailQuota(
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
   try {
-    const { count, error } = await supabaseAdmin
-      .from("outreach_logs")
-      .select("*", { count: "exact", head: true })
-      .eq("channel", "email")
-      .gte("sent_at", twentyFourHoursAgo);
+    const { rows } = await query<{ count: number }>(
+      `SELECT COUNT(*)::int AS count
+       FROM outreach_logs
+       WHERE channel = 'email' AND sent_at >= $1`,
+      [twentyFourHoursAgo]
+    );
 
-    if (error) {
-      console.error("[Email-Limits] Error al consultar outreach_logs:", error.message);
-      // En caso de error de BD temporal, por seguridad permitimos con alerta o limitamos
-      return {
-        canSend: true,
-        emailsSentToday: 0,
-        dailyLimit,
-        remainingToday: dailyLimit,
-      };
-    }
-
-    const emailsSentToday = count || 0;
+    const emailsSentToday = rows[0]?.count || 0;
     const remainingToday = Math.max(0, dailyLimit - emailsSentToday);
     const canSend = emailsSentToday < dailyLimit;
 
@@ -90,7 +80,7 @@ export async function checkDailyEmailQuota(
         : `Límite diario de calentamiento alcanzado (${emailsSentToday}/${dailyLimit}). Pausando envíos hasta que pasen 24 horas para proteger la reputación del dominio.`,
     };
   } catch (err) {
-    console.error("[Email-Limits] Error inesperado:", err);
+    console.error("[Email-Limits] Error al consultar outreach_logs:", err);
     return {
       canSend: false,
       emailsSentToday: dailyLimit,

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase";
+import { query, withTransaction } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -11,14 +11,6 @@ function extractEmailAddress(raw: string): string {
 /**
  * Webhook de detección automática de respuestas entrantes.
  * Compatible con Cloudflare Email Routing Worker (gratis) o Resend Inbound.
- *
- * Payload esperado (JSON):
- * {
- *   "from": "Name <prospect@agency.co.uk>",
- *   "subject": "Re: South America DMC Partnership",
- *   "text": "Hi Santiago, yes let's talk next Tuesday...",
- *   "provider": "cloudflare_email_worker"
- * }
  */
 export async function POST(req: NextRequest) {
   const secret = process.env.INBOUND_WEBHOOK_SECRET;
@@ -42,18 +34,13 @@ export async function POST(req: NextRequest) {
     }
 
     const fromEmail = extractEmailAddress(rawFrom);
-    const nowIso = new Date().toISOString();
 
     // Buscar el lead por email
-    const { data: lead, error: leadErr } = await supabaseAdmin
-      .from("leads")
-      .select("id, email, status")
-      .eq("email", fromEmail)
-      .maybeSingle();
-
-    if (leadErr) {
-      return NextResponse.json({ ok: false, error: leadErr.message }, { status: 500 });
-    }
+    const { rows: leadRows } = await query<{ id: string; email: string; status: string }>(
+      "SELECT id, email, status FROM leads WHERE email = $1 LIMIT 1",
+      [fromEmail]
+    );
+    const lead = leadRows[0];
 
     if (!lead) {
       return NextResponse.json({
@@ -63,41 +50,34 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 1. Registrar la respuesta en lead_replies
-    await supabaseAdmin.from("lead_replies").insert([
-      {
-        lead_id: lead.id,
-        from_email: fromEmail,
-        subject: subject || "(Sin asunto)",
-        body_text: text.slice(0, 4000),
-        provider,
-        received_at: nowIso,
-      },
-    ]);
-
-    // 2. Actualizar estado del lead a 'replied' (si no está ya derivado o en Brevo)
     const nextStatus = ["assigned_to_sales", "added_to_master"].includes(lead.status)
       ? lead.status
       : "replied";
 
-    await supabaseAdmin
-      .from("leads")
-      .update({
-        status: nextStatus,
-        replied_at: nowIso,
-        updated_at: nowIso,
-      })
-      .eq("id", lead.id);
+    await withTransaction(async (client) => {
+      // 1. Registrar la respuesta en lead_replies
+      await client.query(
+        `INSERT INTO lead_replies (lead_id, from_email, subject, body_text, provider, received_at)
+         VALUES ($1, $2, $3, $4, $5, now())`,
+        [lead.id, fromEmail, subject || "(Sin asunto)", text.slice(0, 4000), provider]
+      );
 
-    // 3. PAUSAR inmediatamente cualquier secuencia activa para no mandar follow-ups automáticos
-    await supabaseAdmin
-      .from("cadence_enrollments")
-      .update({
-        status: "replied",
-        updated_at: nowIso,
-      })
-      .eq("lead_id", lead.id)
-      .eq("status", "active");
+      // 2. Actualizar estado del lead a 'replied' (si no está ya derivado o en Brevo)
+      await client.query(
+        `UPDATE leads
+         SET status = $1, replied_at = now(), updated_at = now()
+         WHERE id = $2`,
+        [nextStatus, lead.id]
+      );
+
+      // 3. PAUSAR inmediatamente cualquier secuencia activa para no mandar follow-ups automáticos
+      await client.query(
+        `UPDATE cadence_enrollments
+         SET status = 'replied', updated_at = now()
+         WHERE lead_id = $1 AND status = 'active'`,
+        [lead.id]
+      );
+    });
 
     return NextResponse.json({
       ok: true,

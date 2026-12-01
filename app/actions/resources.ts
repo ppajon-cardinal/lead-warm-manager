@@ -1,21 +1,14 @@
 "use server";
 
-import { supabaseAdmin } from "@/lib/supabase";
+import { query } from "@/lib/db";
 import { type Resource, type CreateResourceInput } from "@/types/database";
 
 export async function getResources(): Promise<Resource[]> {
   try {
-    const { data, error } = await supabaseAdmin
-      .from("resources")
-      .select("*")
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      console.error("Error al obtener recursos:", error);
-      return [];
-    }
-
-    return (data as Resource[]) || [];
+    const { rows } = await query<Resource>(
+      "SELECT * FROM resources ORDER BY created_at DESC"
+    );
+    return rows;
   } catch (err) {
     console.error("Error inesperado en getResources:", err);
     return [];
@@ -30,24 +23,19 @@ export async function createResource(
       return { success: false, error: "Título, URL y categoría son campos obligatorios." };
     }
 
-    const { data, error } = await supabaseAdmin
-      .from("resources")
-      .insert([
-        {
-          title: input.title.trim(),
-          description: input.description?.trim() || null,
-          resource_url: input.resource_url.trim(),
-          category: input.category.trim(),
-        },
-      ])
-      .select()
-      .single();
+    const { rows } = await query<Resource>(
+      `INSERT INTO resources (title, description, resource_url, category)
+       VALUES ($1, $2, $3, $4)
+       RETURNING *`,
+      [
+        input.title.trim(),
+        input.description?.trim() || null,
+        input.resource_url.trim(),
+        input.category.trim(),
+      ]
+    );
 
-    if (error) {
-      return { success: false, error: error.message };
-    }
-
-    return { success: true, data: data as Resource };
+    return { success: true, data: rows[0] };
   } catch (err: any) {
     return { success: false, error: err?.message || "Error al crear el recurso." };
   }
@@ -55,8 +43,7 @@ export async function createResource(
 
 export async function deleteResource(id: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const { error } = await supabaseAdmin.from("resources").delete().eq("id", id);
-    if (error) return { success: false, error: error.message };
+    await query("DELETE FROM resources WHERE id = $1", [id]);
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Error al eliminar recurso." };

@@ -21,7 +21,6 @@ function getSigningSecret(): string {
   return (
     process.env.UNSUBSCRIBE_SECRET ||
     process.env.CRON_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
     "dev-unsubscribe-secret-change-in-prod"
   );
 }

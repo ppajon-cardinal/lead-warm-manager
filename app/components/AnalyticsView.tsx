@@ -250,7 +250,7 @@ export function AnalyticsView() {
               {sourceRoi.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
-                    Ejecutá la migración <code>002_multisource_depuration_roi.sql</code> en Supabase para ver el desglose por fuente.
+                    Aún no hay fuentes de leads configuradas en la base de datos.
                   </td>
                 </tr>
               ) : (

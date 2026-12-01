@@ -30,12 +30,3 @@ CREATE TABLE IF NOT EXISTS lead_replies (
 
 CREATE INDEX IF NOT EXISTS idx_lead_replies_lead_id ON lead_replies(lead_id);
 CREATE INDEX IF NOT EXISTS idx_lead_replies_received_at ON lead_replies(received_at DESC);
-
-ALTER TABLE lead_replies ENABLE ROW LEVEL SECURITY;
-
-DO $$
-BEGIN
-    EXECUTE 'CREATE POLICY "Allow public read-write for lead_replies" ON lead_replies FOR ALL USING (true) WITH CHECK (true)';
-EXCEPTION
-    WHEN duplicate_object THEN NULL;
-END $$;

@@ -1,6 +1,5 @@
 -- ==============================================================================
 -- MIGRACIÓN 002: Multi-Origen, Trazabilidad ROI, Depuración MX/Relevancia & Supresión
--- Compatible con Coolify + Supabase (PostgreSQL)
 -- ==============================================================================
 
 -- 1. TABLA: FUENTES DE LEADS (Multi-origen + Costo para cálculo de ROI)
@@ -14,11 +13,11 @@ CREATE TABLE IF NOT EXISTS lead_sources (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+DROP TRIGGER IF EXISTS set_lead_sources_updated_at ON lead_sources;
 CREATE TRIGGER set_lead_sources_updated_at
 BEFORE UPDATE ON lead_sources
 FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
--- Semilla de fuentes iniciales (extensible desde la app)
 INSERT INTO lead_sources (slug, name, description, annual_cost_usd) VALUES
     ('mailerfind', 'Mailerfind (Instagram)', 'Extracción de contactos y perfiles B2B desde Instagram vía Mailerfind', 140.00),
     ('manual', 'Carga Manual', 'Contactos agregados manualmente por el equipo comercial', 0.00),
@@ -47,7 +46,6 @@ CREATE TABLE IF NOT EXISTS import_batches (
 CREATE INDEX IF NOT EXISTS idx_import_batches_source_id ON import_batches(source_id);
 
 -- 3. TABLA: LISTA DE SUPRESIÓN / BLACKLIST GLOBAL
--- Impide volver a importar o enviar correos a rebotes, bajas o competencia descartada
 CREATE TABLE IF NOT EXISTS suppression_list (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     email TEXT NOT NULL UNIQUE,
@@ -58,7 +56,7 @@ CREATE TABLE IF NOT EXISTS suppression_list (
 
 CREATE INDEX IF NOT EXISTS idx_suppression_list_email ON suppression_list(email);
 
--- 4. EXTENDER TABLA LEADS (Campos multi-origen, depuración, relevancia y puente Brevo)
+-- 4. EXTENDER TABLA LEADS
 ALTER TABLE leads
     ADD COLUMN IF NOT EXISTS source_id UUID REFERENCES lead_sources(id) ON DELETE SET NULL,
     ADD COLUMN IF NOT EXISTS import_batch_id UUID REFERENCES import_batches(id) ON DELETE SET NULL,
@@ -79,7 +77,6 @@ UPDATE leads SET status = 'replied' WHERE status = 'qualified';
 UPDATE leads SET status = 'added_to_master' WHERE status = 'won';
 UPDATE leads SET status = 'unresponsive' WHERE status = 'lost';
 
--- Asegurar constraints consistentes entre Postgres y TypeScript
 DO $$
 BEGIN
     ALTER TABLE leads DROP CONSTRAINT IF EXISTS chk_leads_status;
@@ -100,17 +97,3 @@ CREATE INDEX IF NOT EXISTS idx_leads_import_batch_id ON leads(import_batch_id);
 CREATE INDEX IF NOT EXISTS idx_leads_validation_status ON leads(validation_status);
 CREATE INDEX IF NOT EXISTS idx_leads_relevance_tier ON leads(relevance_tier);
 CREATE INDEX IF NOT EXISTS idx_leads_brevo_contact_id ON leads(brevo_contact_id);
-
--- 5. RLS PARA LAS NUEVAS TABLAS
-ALTER TABLE lead_sources ENABLE ROW LEVEL SECURITY;
-ALTER TABLE import_batches ENABLE ROW LEVEL SECURITY;
-ALTER TABLE suppression_list ENABLE ROW LEVEL SECURITY;
-
-DO $$
-BEGIN
-    EXECUTE 'CREATE POLICY "Allow public read-write for lead_sources" ON lead_sources FOR ALL USING (true) WITH CHECK (true)';
-    EXECUTE 'CREATE POLICY "Allow public read-write for import_batches" ON import_batches FOR ALL USING (true) WITH CHECK (true)';
-    EXECUTE 'CREATE POLICY "Allow public read-write for suppression_list" ON suppression_list FOR ALL USING (true) WITH CHECK (true)';
-EXCEPTION
-    WHEN duplicate_object THEN NULL;
-END $$;

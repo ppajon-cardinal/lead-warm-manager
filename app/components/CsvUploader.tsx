@@ -131,7 +131,7 @@ export function CsvUploader({ sources, onImportComplete }: CsvUploaderProps) {
         );
         onImportComplete();
       } else {
-        setDbErrorMessage(res.error || "Ocurrió un error al guardar en Supabase.");
+        setDbErrorMessage(res.error || "Ocurrió un error al guardar en la base de datos.");
       }
     } catch (err: any) {
       setDbErrorMessage(err?.message || "Error al conectar con el servidor.");
@@ -357,7 +357,7 @@ export function CsvUploader({ sources, onImportComplete }: CsvUploaderProps) {
                   <p className="text-xs text-indigo-700 mt-0.5">
                     {verifyMx
                       ? "Se validarán registros MX por dominio único, se cruzará contra la blacklist y se guardará por lotes."
-                      : "Se cruzará contra la blacklist y se guardará por lotes en Supabase."}
+                      : "Se cruzará contra la blacklist y se guardará por lotes en PostgreSQL."}
                   </p>
                 </div>
                 <button
@@ -373,7 +373,7 @@ export function CsvUploader({ sources, onImportComplete }: CsvUploaderProps) {
                   ) : (
                     <>
                       <Database className="h-4 w-4" />
-                      <span>Depurar y Guardar en Supabase</span>
+                      <span>Depurar y Guardar en Base de Datos</span>
                       <ArrowRight className="h-3.5 w-3.5 ml-1" />
                     </>
                   )}

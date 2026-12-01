@@ -1,6 +1,6 @@
 "use server";
 
-import { supabaseAdmin } from "@/lib/supabase";
+import { query, withTransaction } from "@/lib/db";
 import { type ValidatedLead } from "@/lib/csv-importer";
 import { verifyEmailsBatchMx } from "@/lib/email-validator";
 import {
@@ -33,7 +33,7 @@ export interface ImportBatchOptions {
 }
 
 /**
- * Inserta un lote de leads validados en Supabase con:
+ * Inserta un lote de leads validados en PostgreSQL con:
  * - Verificación de suppression_list (blacklist global)
  * - Verificación DNS/MX en servidor por dominio único
  * - Registro de trazabilidad en import_batches
@@ -70,15 +70,16 @@ export async function importLeadsBatch(
 
     // 1. Consultar lista de supresión (blacklist) para no re-importar rebotes/bajas
     const suppressedSet = new Set<string>();
-    const allEmails = leads.map((l) => l.email.toLowerCase().trim());
-    for (const emailChunk of chunkArray(allEmails, CHUNK_SIZE)) {
-      const { data: suppressedRows, error: supErr } = await supabaseAdmin
-        .from("suppression_list")
-        .select("email")
-        .in("email", emailChunk);
-
-      if (!supErr && suppressedRows) {
-        suppressedRows.forEach((r) => suppressedSet.add(r.email.toLowerCase().trim()));
+    const allEmails = Array.from(
+      new Set(leads.map((l) => l.email.toLowerCase().trim()))
+    );
+    for (const emailChunk of chunkArray(allEmails, 1000)) {
+      const { rows: suppressedRows } = await query<{ email: string }>(
+        "SELECT email FROM suppression_list WHERE email = ANY($1::text[])",
+        [emailChunk]
+      );
+      for (const r of suppressedRows) {
+        suppressedSet.add(r.email.toLowerCase().trim());
       }
     }
 
@@ -99,7 +100,10 @@ export async function importLeadsBatch(
     });
 
     // 2. Verificación DNS/MX en servidor (cacheado por dominio único)
-    let mxMap = new Map<string, { domain: string; valid: boolean; mxHost?: string; error?: string }>();
+    let mxMap = new Map<
+      string,
+      { domain: string; valid: boolean; mxHost?: string; error?: string }
+    >();
     if (verifyMx && candidateLeads.length > 0) {
       mxMap = await verifyEmailsBatchMx(candidateLeads.map((l) => l.email));
     }
@@ -136,199 +140,202 @@ export async function importLeadsBatch(
         return true;
       });
 
-    // 3. Crear registro de lote en import_batches (si existe la tabla de migración 002)
-    let batchId: string | undefined = undefined;
-    const { data: batchData, error: batchErr } = await supabaseAdmin
-      .from("import_batches")
-      .insert([
-        {
-          source_id: sourceId || null,
-          name: batchName?.trim() || filename || `Importación ${new Date().toLocaleDateString()}`,
-          filename: filename || null,
-          total_rows: totalRawRows,
-          valid_rows: leadsReady.length,
-          mx_valid_rows: mxValidCount,
-          mx_invalid_rows: mxInvalidCount,
-          suppressed_rows: suppressedCount,
-          duplicate_rows: duplicateRows,
-        },
-      ])
-      .select("id")
-      .single();
+    // 3-6. Guardar lote, empresas y leads en transacción PostgreSQL
+    const txResult = await withTransaction(async (client) => {
+      const { rows: batchRows } = await client.query<{ id: string }>(
+        `INSERT INTO import_batches
+           (source_id, name, filename, total_rows, valid_rows, mx_valid_rows, mx_invalid_rows, suppressed_rows, duplicate_rows)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING id`,
+        [
+          sourceId || null,
+          batchName?.trim() || filename || `Importación ${new Date().toLocaleDateString()}`,
+          filename || null,
+          totalRawRows,
+          leadsReady.length,
+          mxValidCount,
+          mxInvalidCount,
+          suppressedCount,
+          duplicateRows,
+        ]
+      );
+      const batchId = batchRows[0]?.id;
 
-    if (!batchErr && batchData?.id) {
-      batchId = batchData.id;
-    }
-
-    if (leadsReady.length === 0) {
-      return {
-        success: true,
-        batchId,
-        insertedCount: 0,
-        updatedCount: 0,
-        skippedCount,
-        suppressedCount,
-        mxValidCount,
-        mxInvalidCount,
-        createdCompaniesCount: 0,
-      };
-    }
-
-    // 4. Identificar empresas únicas y crear las nuevas por chunks
-    const companyMap = new Map<string, { originalName: string; website?: string; country?: string }>();
-    leadsReady.forEach((l) => {
-      const name = (l.company_name || "").trim();
-      const key = name.toLowerCase();
-      if (name && !companyMap.has(key)) {
-        companyMap.set(key, {
-          originalName: name,
-          website: l.company_website?.trim() || undefined,
-          country: l.company_country?.trim() || undefined,
-        });
+      if (leadsReady.length === 0) {
+        return { batchId, insertedCount: 0, createdCompaniesCount: 0 };
       }
-    });
 
-    const companyNameToId = new Map<string, string>();
-    let createdCompaniesCount = 0;
+      // Identificar empresas únicas y crear las nuevas por chunks
+      const companyMap = new Map<
+        string,
+        { originalName: string; website?: string; country?: string }
+      >();
+      for (const l of leadsReady) {
+        const name = (l.company_name || "").trim();
+        const key = name.toLowerCase();
+        if (name && !companyMap.has(key)) {
+          companyMap.set(key, {
+            originalName: name,
+            website: l.company_website?.trim() || undefined,
+            country: l.company_country?.trim() || undefined,
+          });
+        }
+      }
 
-    if (companyMap.size > 0) {
-      const { data: existingCompanies } = await supabaseAdmin
-        .from("companies")
-        .select("id, name");
+      const companyNameToId = new Map<string, string>();
+      let createdCompaniesCount = 0;
 
-      if (existingCompanies) {
-        existingCompanies.forEach((c) => {
+      if (companyMap.size > 0) {
+        const { rows: existingCompanies } = await client.query<{ id: string; name: string }>(
+          "SELECT id, name FROM companies"
+        );
+        for (const c of existingCompanies) {
           companyNameToId.set(c.name.toLowerCase().trim(), c.id);
-        });
-      }
-
-      const companiesToInsert: { name: string; website?: string; country?: string }[] = [];
-      for (const [lowerName, info] of companyMap.entries()) {
-        if (!companyNameToId.has(lowerName)) {
-          companiesToInsert.push({
-            name: info.originalName,
-            website: info.website,
-            country: info.country,
-          });
         }
-      }
 
-      for (const compChunk of chunkArray(companiesToInsert, CHUNK_SIZE)) {
-        const { data: insertedCompanies, error: compInsertErr } = await supabaseAdmin
-          .from("companies")
-          .insert(compChunk)
-          .select("id, name");
-
-        if (!compInsertErr && insertedCompanies) {
-          createdCompaniesCount += insertedCompanies.length;
-          insertedCompanies.forEach((c) => {
-            companyNameToId.set(c.name.toLowerCase().trim(), c.id);
-          });
-        }
-      }
-    }
-
-    // 5. Preparar payload completo (con campos de migración 002)
-    const leadsToUpsert = leadsReady.map((l) => {
-      const compName = (l.company_name || "").toLowerCase().trim();
-      const companyId = compName ? companyNameToId.get(compName) || null : null;
-
-      return {
-        first_name: l.first_name || "",
-        last_name: l.last_name || null,
-        email: l.email.toLowerCase().trim(),
-        phone: l.phone || null,
-        instagram_handle: l.instagram_handle || null,
-        linkedin_url: l.linkedin_url || null,
-        preferred_language: l.preferred_language,
-        interests: l.interests || [],
-        status: (l.status || "new") as LeadStatus,
-        validation_status: l.validation_status || "pending",
-        relevance_tier: l.relevance_tier || "unscored",
-        relevance_reason: l.relevance_reason || null,
-        source_id: sourceId || null,
-        import_batch_id: batchId || null,
-        metadata: l.metadata || {},
-        notes: l.notes || null,
-        company_id: companyId,
-      };
-    });
-
-    // 6. Upsert por chunks de 200 (con fallback si aún no se corrió la migración 002)
-    let insertedCount = 0;
-
-    for (const leadChunk of chunkArray(leadsToUpsert, CHUNK_SIZE)) {
-      const { data: upsertedData, error: leadsErr } = await supabaseAdmin
-        .from("leads")
-        .upsert(leadChunk, {
-          onConflict: "email",
-          ignoreDuplicates: false,
-        })
-        .select("id");
-
-      if (leadsErr) {
-        // Fallback si faltan columnas de migración 002
-        if (leadsErr.message?.includes("column") || leadsErr.code === "42703") {
-          const legacyChunk = leadChunk.map((item) => ({
-            first_name: item.first_name,
-            last_name: item.last_name,
-            email: item.email,
-            linkedin_url: item.linkedin_url,
-            preferred_language: item.preferred_language,
-            interests: item.interests,
-            status: item.status,
-            notes: item.notes,
-            company_id: item.company_id,
-          }));
-          const { data: fallbackData, error: fallbackErr } = await supabaseAdmin
-            .from("leads")
-            .upsert(legacyChunk, { onConflict: "email", ignoreDuplicates: false })
-            .select("id");
-
-          if (fallbackErr) {
-            return {
-              success: false,
-              batchId,
-              insertedCount,
-              updatedCount: 0,
-              skippedCount,
-              suppressedCount,
-              mxValidCount,
-              mxInvalidCount,
-              createdCompaniesCount,
-              error: fallbackErr.message,
-            };
+        const companiesToInsert: { name: string; website: string | null; country: string | null }[] = [];
+        for (const [lowerName, info] of companyMap.entries()) {
+          if (!companyNameToId.has(lowerName)) {
+            companiesToInsert.push({
+              name: info.originalName,
+              website: info.website || null,
+              country: info.country || null,
+            });
           }
-          insertedCount += fallbackData?.length || 0;
-        } else {
-          return {
-            success: false,
-            batchId,
-            insertedCount,
-            updatedCount: 0,
-            skippedCount,
-            suppressedCount,
-            mxValidCount,
-            mxInvalidCount,
-            createdCompaniesCount,
-            error: leadsErr.message,
-          };
         }
-      } else {
-        insertedCount += upsertedData?.length || 0;
+
+        for (const compChunk of chunkArray(companiesToInsert, CHUNK_SIZE)) {
+          const valuesPlaceholders: string[] = [];
+          const params: any[] = [];
+          compChunk.forEach((comp, idx) => {
+            const base = idx * 3;
+            valuesPlaceholders.push(`($${base + 1}, $${base + 2}, $${base + 3})`);
+            params.push(comp.name, comp.website, comp.country);
+          });
+
+          const { rows: insertedCompanies } = await client.query<{ id: string; name: string }>(
+            `INSERT INTO companies (name, website, country)
+             VALUES ${valuesPlaceholders.join(", ")}
+             RETURNING id, name`,
+            params
+          );
+
+          createdCompaniesCount += insertedCompanies.length;
+          for (const c of insertedCompanies) {
+            companyNameToId.set(c.name.toLowerCase().trim(), c.id);
+          }
+        }
       }
-    }
+
+      // Deduplicar por email dentro del lote para evitar conflictos en un mismo INSERT ... ON CONFLICT
+      const dedupedLeadsMap = new Map<string, (typeof leadsReady)[number]>();
+      for (const l of leadsReady) {
+        dedupedLeadsMap.set(l.email.toLowerCase().trim(), l);
+      }
+
+      const leadsToUpsert = Array.from(dedupedLeadsMap.values()).map((l) => {
+        const compName = (l.company_name || "").toLowerCase().trim();
+        const companyId = compName ? companyNameToId.get(compName) || null : null;
+
+        return {
+          first_name: l.first_name || "",
+          last_name: l.last_name || null,
+          email: l.email.toLowerCase().trim(),
+          phone: l.phone || null,
+          instagram_handle: l.instagram_handle || null,
+          linkedin_url: l.linkedin_url || null,
+          preferred_language: l.preferred_language,
+          interests: l.interests || [],
+          status: (l.status || "new") as LeadStatus,
+          validation_status: l.validation_status || "pending",
+          relevance_tier: l.relevance_tier || "unscored",
+          relevance_reason: l.relevance_reason || null,
+          source_id: sourceId || null,
+          import_batch_id: batchId || null,
+          metadata: JSON.stringify(l.metadata || {}),
+          notes: l.notes || null,
+          company_id: companyId,
+        };
+      });
+
+      let insertedCount = 0;
+      const COLS_PER_ROW = 17;
+
+      for (const leadChunk of chunkArray(leadsToUpsert, CHUNK_SIZE)) {
+        const valuesPlaceholders: string[] = [];
+        const params: any[] = [];
+
+        leadChunk.forEach((item, idx) => {
+          const b = idx * COLS_PER_ROW;
+          valuesPlaceholders.push(
+            `($${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}, $${b + 5}, $${b + 6}, $${b + 7}, $${b + 8}::text[], $${b + 9}, $${b + 10}, $${b + 11}, $${b + 12}, $${b + 13}::uuid, $${b + 14}::uuid, $${b + 15}::jsonb, $${b + 16}, $${b + 17}::uuid)`
+          );
+          params.push(
+            item.first_name,
+            item.last_name,
+            item.email,
+            item.phone,
+            item.instagram_handle,
+            item.linkedin_url,
+            item.preferred_language,
+            item.interests,
+            item.status,
+            item.validation_status,
+            item.relevance_tier,
+            item.relevance_reason,
+            item.source_id,
+            item.import_batch_id,
+            item.metadata,
+            item.notes,
+            item.company_id
+          );
+        });
+
+        const { rows: upsertedRows } = await client.query<{ id: string }>(
+          `INSERT INTO leads (
+             first_name, last_name, email, phone, instagram_handle, linkedin_url,
+             preferred_language, interests, status, validation_status, relevance_tier,
+             relevance_reason, source_id, import_batch_id, metadata, notes, company_id
+           )
+           VALUES ${valuesPlaceholders.join(", ")}
+           ON CONFLICT (email) DO UPDATE SET
+             first_name = EXCLUDED.first_name,
+             last_name = EXCLUDED.last_name,
+             phone = EXCLUDED.phone,
+             instagram_handle = EXCLUDED.instagram_handle,
+             linkedin_url = EXCLUDED.linkedin_url,
+             preferred_language = EXCLUDED.preferred_language,
+             interests = EXCLUDED.interests,
+             status = EXCLUDED.status,
+             validation_status = EXCLUDED.validation_status,
+             relevance_tier = EXCLUDED.relevance_tier,
+             relevance_reason = EXCLUDED.relevance_reason,
+             source_id = EXCLUDED.source_id,
+             import_batch_id = EXCLUDED.import_batch_id,
+             metadata = EXCLUDED.metadata,
+             notes = EXCLUDED.notes,
+             company_id = EXCLUDED.company_id,
+             updated_at = now()
+           RETURNING id`,
+          params
+        );
+
+        insertedCount += upsertedRows.length;
+      }
+
+      return { batchId, insertedCount, createdCompaniesCount };
+    });
 
     return {
       success: true,
-      batchId,
-      insertedCount,
+      batchId: txResult.batchId,
+      insertedCount: txResult.insertedCount,
       updatedCount: 0,
       skippedCount,
       suppressedCount,
       mxValidCount,
       mxInvalidCount,
-      createdCompaniesCount,
+      createdCompaniesCount: txResult.createdCompaniesCount,
     };
   } catch (err: any) {
     console.error("Error inesperado en importLeadsBatch:", err);
@@ -357,135 +364,109 @@ export async function getLeads(filters?: {
   search?: string;
 }): Promise<Lead[]> {
   try {
-    const buildQuery = (withExtendedRelations: boolean) => {
-      const selectStr = withExtendedRelations
-        ? `
-          *,
-          company:companies(*),
-          source:lead_sources(*),
-          import_batch:import_batches(id, name, created_at),
-          enrollments:cadence_enrollments(
-            id,
-            cadence_id,
-            current_step_order,
-            status,
-            next_run_at,
-            last_contacted_at,
-            cadence:cadences(
-              name,
-              steps:cadence_steps(id, step_order, channel)
-            )
-          )
-        `
-        : `
-          *,
-          company:companies(*),
-          enrollments:cadence_enrollments(
-            id,
-            cadence_id,
-            current_step_order,
-            status,
-            next_run_at,
-            last_contacted_at,
-            cadence:cadences(
-              name,
-              steps:cadence_steps(id, step_order, channel)
-            )
-          )
-        `;
+    const conditions: string[] = [];
+    const params: any[] = [];
 
-      let query = supabaseAdmin
-        .from("leads")
-        .select(selectStr)
-        .order("created_at", { ascending: false })
-        .limit(2000);
-
-      if (filters?.status && filters.status !== "all") {
-        query = query.eq("status", filters.status);
-      }
-      if (filters?.language && filters.language !== "all") {
-        query = query.eq("preferred_language", filters.language);
-      }
-      if (withExtendedRelations && filters?.sourceId && filters.sourceId !== "all") {
-        query = query.eq("source_id", filters.sourceId);
-      }
-      if (withExtendedRelations && filters?.relevanceTier && filters.relevanceTier !== "all") {
-        query = query.eq("relevance_tier", filters.relevanceTier);
-      }
-      if (filters?.search && filters.search.trim()) {
-        const term = `%${filters.search.trim()}%`;
-        query = query.or(`first_name.ilike.${term},last_name.ilike.${term},email.ilike.${term}`);
-      }
-      return query;
-    };
-
-    let { data, error } = await buildQuery(true);
-    if (error) {
-      // Fallback si la migración 002 aún no se ejecutó en Supabase
-      const fallback = await buildQuery(false);
-      data = fallback.data;
-      error = fallback.error;
+    if (filters?.status && filters.status !== "all") {
+      params.push(filters.status);
+      conditions.push(`l.status = $${params.length}`);
+    }
+    if (filters?.language && filters.language !== "all") {
+      params.push(filters.language);
+      conditions.push(`l.preferred_language = $${params.length}`);
+    }
+    if (filters?.sourceId && filters.sourceId !== "all") {
+      params.push(filters.sourceId);
+      conditions.push(`l.source_id = $${params.length}`);
+    }
+    if (filters?.relevanceTier && filters.relevanceTier !== "all") {
+      params.push(filters.relevanceTier);
+      conditions.push(`l.relevance_tier = $${params.length}`);
+    }
+    if (filters?.search && filters.search.trim()) {
+      params.push(`%${filters.search.trim()}%`);
+      const idx = params.length;
+      conditions.push(
+        `(l.first_name ILIKE $${idx} OR l.last_name ILIKE $${idx} OR l.email ILIKE $${idx})`
+      );
     }
 
-    if (error) {
-      console.error("Error en getLeads:", error);
-      return [];
-    }
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
-    const formatted: Lead[] = ((data as any[]) || []).map((item) => {
-      const activeEnrollment = item.enrollments?.[0];
-      let enrollmentInfo = undefined;
+    const { rows } = await query<any>(
+      `SELECT
+         l.*,
+         CASE WHEN c.id IS NOT NULL THEN to_jsonb(c.*) ELSE NULL END AS company,
+         CASE WHEN ls.id IS NOT NULL THEN to_jsonb(ls.*) ELSE NULL END AS source,
+         CASE WHEN ib.id IS NOT NULL THEN jsonb_build_object(
+           'id', ib.id,
+           'name', ib.name,
+           'created_at', ib.created_at
+         ) ELSE NULL END AS import_batch,
+         CASE WHEN enr.cadence_id IS NOT NULL THEN jsonb_build_object(
+           'cadence_id', enr.cadence_id,
+           'cadence_name', enr.cadence_name,
+           'current_step_order', enr.current_step_order,
+           'total_steps', GREATEST(enr.total_steps, 1),
+           'step_channel', COALESCE(enr.step_channel, 'email'),
+           'next_run_at', enr.next_run_at,
+           'last_contacted_at', enr.last_contacted_at
+         ) ELSE NULL END AS enrollment_info
+       FROM leads l
+       LEFT JOIN companies c ON c.id = l.company_id
+       LEFT JOIN lead_sources ls ON ls.id = l.source_id
+       LEFT JOIN import_batches ib ON ib.id = l.import_batch_id
+       LEFT JOIN LATERAL (
+         SELECT
+           ce.cadence_id,
+           ce.current_step_order,
+           ce.next_run_at,
+           ce.last_contacted_at,
+           cad.name AS cadence_name,
+           (SELECT COUNT(*)::int FROM cadence_steps cs WHERE cs.cadence_id = ce.cadence_id) AS total_steps,
+           (SELECT cs.channel FROM cadence_steps cs WHERE cs.cadence_id = ce.cadence_id AND cs.step_order = ce.current_step_order LIMIT 1) AS step_channel
+         FROM cadence_enrollments ce
+         JOIN cadences cad ON cad.id = ce.cadence_id
+         WHERE ce.lead_id = l.id
+         ORDER BY (ce.status = 'active') DESC, ce.updated_at DESC
+         LIMIT 1
+       ) enr ON true
+       ${whereClause}
+       ORDER BY l.created_at DESC
+       LIMIT 2000`,
+      params
+    );
 
-      if (activeEnrollment && activeEnrollment.cadence) {
-        const steps = activeEnrollment.cadence.steps || [];
-        const currentStep = steps.find(
-          (s: any) => s.step_order === activeEnrollment.current_step_order
-        );
-
-        enrollmentInfo = {
-          cadence_id: activeEnrollment.cadence_id,
-          cadence_name: activeEnrollment.cadence.name,
-          current_step_order: activeEnrollment.current_step_order,
-          total_steps: steps.length || 1,
-          step_channel: currentStep?.channel || "email",
-          next_run_at: activeEnrollment.next_run_at,
-          last_contacted_at: activeEnrollment.last_contacted_at,
-        };
-      }
-
-      return {
-        id: item.id,
-        company_id: item.company_id,
-        source_id: item.source_id ?? null,
-        import_batch_id: item.import_batch_id ?? null,
-        first_name: item.first_name,
-        last_name: item.last_name,
-        email: item.email,
-        phone: item.phone ?? null,
-        instagram_handle: item.instagram_handle ?? null,
-        linkedin_url: item.linkedin_url,
-        preferred_language: item.preferred_language,
-        interests: item.interests || [],
-        status: item.status as LeadStatus,
-        validation_status: item.validation_status ?? "pending",
-        relevance_tier: item.relevance_tier ?? "unscored",
-        relevance_reason: item.relevance_reason ?? null,
-        brevo_contact_id: item.brevo_contact_id ?? null,
-        brevo_synced_at: item.brevo_synced_at ?? null,
-        unsubscribed_at: item.unsubscribed_at ?? null,
-        replied_at: item.replied_at ?? null,
-        metadata: item.metadata ?? {},
-        notes: item.notes,
-        created_at: item.created_at,
-        updated_at: item.updated_at,
-        company: item.company,
-        source: item.source,
-        import_batch: item.import_batch,
-        enrollment: enrollmentInfo,
-      };
-    });
-
-    return formatted;
+    return rows.map((item) => ({
+      id: item.id,
+      company_id: item.company_id,
+      source_id: item.source_id ?? null,
+      import_batch_id: item.import_batch_id ?? null,
+      first_name: item.first_name,
+      last_name: item.last_name,
+      email: item.email,
+      phone: item.phone ?? null,
+      instagram_handle: item.instagram_handle ?? null,
+      linkedin_url: item.linkedin_url,
+      preferred_language: item.preferred_language,
+      interests: item.interests || [],
+      status: item.status as LeadStatus,
+      validation_status: item.validation_status ?? "pending",
+      relevance_tier: item.relevance_tier ?? "unscored",
+      relevance_reason: item.relevance_reason ?? null,
+      brevo_contact_id: item.brevo_contact_id ?? null,
+      brevo_synced_at: item.brevo_synced_at ?? null,
+      unsubscribed_at: item.unsubscribed_at ?? null,
+      replied_at: item.replied_at ?? null,
+      metadata: item.metadata ?? {},
+      notes: item.notes,
+      created_at: item.created_at,
+      updated_at: item.updated_at,
+      company: item.company ?? undefined,
+      source: item.source ?? undefined,
+      import_batch: item.import_batch ?? undefined,
+      enrollment: item.enrollment_info ?? undefined,
+    }));
   } catch (err) {
     console.error("Error inesperado en getLeads:", err);
     return [];
@@ -497,30 +478,26 @@ export async function updateLeadStatus(
   newStatus: LeadStatus
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const payload: Record<string, unknown> = {
-      status: newStatus,
-      updated_at: new Date().toISOString(),
-    };
-
-    const { error } = await supabaseAdmin
-      .from("leads")
-      .update(payload)
-      .eq("id", leadId);
-
-    if (error) {
-      return { success: false, error: error.message };
-    }
+    await query(
+      "UPDATE leads SET status = $1, updated_at = now() WHERE id = $2",
+      [newStatus, leadId]
+    );
 
     // Si marcó como respondió, rebotado o dado de baja, pausar secuencia activa
     if (["replied", "bounced", "unsubscribed"].includes(newStatus)) {
-      await supabaseAdmin
-        .from("cadence_enrollments")
-        .update({
-          status: newStatus === "replied" ? "replied" : newStatus === "bounced" ? "bounced" : "paused",
-          updated_at: new Date().toISOString(),
-        })
-        .eq("lead_id", leadId)
-        .eq("status", "active");
+      const enrollStatus =
+        newStatus === "replied"
+          ? "replied"
+          : newStatus === "bounced"
+            ? "bounced"
+            : "paused";
+
+      await query(
+        `UPDATE cadence_enrollments
+         SET status = $1, updated_at = now()
+         WHERE lead_id = $2 AND status = 'active'`,
+        [enrollStatus, leadId]
+      );
     }
 
     return { success: true };
@@ -537,27 +514,23 @@ export async function enrollLeadInSequence(
   cadenceId: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const { error: enrollErr } = await supabaseAdmin
-      .from("cadence_enrollments")
-      .upsert(
-        {
-          lead_id: leadId,
-          cadence_id: cadenceId,
-          current_step_order: 1,
-          status: "active",
-          next_run_at: new Date().toISOString(),
-        },
-        { onConflict: "lead_id,cadence_id" }
+    await withTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO cadence_enrollments (lead_id, cadence_id, current_step_order, status, next_run_at)
+         VALUES ($1, $2, 1, 'active', now())
+         ON CONFLICT (lead_id, cadence_id) DO UPDATE SET
+           current_step_order = 1,
+           status = 'active',
+           next_run_at = now(),
+           updated_at = now()`,
+        [leadId, cadenceId]
       );
 
-    if (enrollErr) {
-      return { success: false, error: enrollErr.message };
-    }
-
-    await supabaseAdmin
-      .from("leads")
-      .update({ status: "in_sequence", updated_at: new Date().toISOString() })
-      .eq("id", leadId);
+      await client.query(
+        "UPDATE leads SET status = 'in_sequence', updated_at = now() WHERE id = $1",
+        [leadId]
+      );
+    });
 
     return { success: true };
   } catch (err: any) {
@@ -577,27 +550,29 @@ export async function bulkEnrollLeadsInSequence(
       return { success: false, enrolledCount: 0, skippedCount: 0, error: "Selección vacía." };
     }
 
-    const { data: leadsData, error: fetchErr } = await supabaseAdmin
-      .from("leads")
-      .select("id, status, validation_status")
-      .in("id", leadIds);
-
-    if (fetchErr) {
-      return { success: false, enrolledCount: 0, skippedCount: 0, error: fetchErr.message };
-    }
+    const { rows: leadsData } = await query<{
+      id: string;
+      status: string;
+      validation_status: string;
+    }>(
+      "SELECT id, status, validation_status FROM leads WHERE id = ANY($1::uuid[])",
+      [leadIds]
+    );
 
     const eligibleIds: string[] = [];
     let skippedCount = 0;
 
-    (leadsData || []).forEach((l: any) => {
+    for (const l of leadsData) {
       const blockedStatus = ["bounced", "unsubscribed", "replied"].includes(l.status);
-      const blockedValidation = ["invalid_mx", "role_blocked", "suppressed"].includes(l.validation_status);
+      const blockedValidation = ["invalid_mx", "role_blocked", "suppressed"].includes(
+        l.validation_status
+      );
       if (blockedStatus || blockedValidation) {
         skippedCount++;
       } else {
         eligibleIds.push(l.id);
       }
-    });
+    }
 
     if (eligibleIds.length === 0) {
       return {
@@ -607,30 +582,25 @@ export async function bulkEnrollLeadsInSequence(
       };
     }
 
-    const nowIso = new Date().toISOString();
-    const enrollments = eligibleIds.map((leadId) => ({
-      lead_id: leadId,
-      cadence_id: cadenceId,
-      current_step_order: 1,
-      status: "active",
-      next_run_at: nowIso,
-    }));
+    await withTransaction(async (client) => {
+      for (const idChunk of chunkArray(eligibleIds, CHUNK_SIZE)) {
+        await client.query(
+          `INSERT INTO cadence_enrollments (lead_id, cadence_id, current_step_order, status, next_run_at)
+           SELECT unnest($1::uuid[]), $2::uuid, 1, 'active', now()
+           ON CONFLICT (lead_id, cadence_id) DO UPDATE SET
+             current_step_order = 1,
+             status = 'active',
+             next_run_at = now(),
+             updated_at = now()`,
+          [idChunk, cadenceId]
+        );
 
-    for (const chunk of chunkArray(enrollments, CHUNK_SIZE)) {
-      const { error: enrollErr } = await supabaseAdmin
-        .from("cadence_enrollments")
-        .upsert(chunk, { onConflict: "lead_id,cadence_id" });
-      if (enrollErr) {
-        return { success: false, enrolledCount: 0, skippedCount, error: enrollErr.message };
+        await client.query(
+          "UPDATE leads SET status = 'in_sequence', updated_at = now() WHERE id = ANY($1::uuid[])",
+          [idChunk]
+        );
       }
-    }
-
-    for (const idChunk of chunkArray(eligibleIds, CHUNK_SIZE)) {
-      await supabaseAdmin
-        .from("leads")
-        .update({ status: "in_sequence", updated_at: nowIso })
-        .in("id", idChunk);
-    }
+    });
 
     return {
       success: true,
@@ -653,26 +623,31 @@ export async function bulkUpdateLeadStatus(
 ): Promise<{ success: boolean; updatedCount: number; error?: string }> {
   try {
     if (!leadIds.length) return { success: true, updatedCount: 0 };
-    const nowIso = new Date().toISOString();
 
-    for (const idChunk of chunkArray(leadIds, CHUNK_SIZE)) {
-      const { error } = await supabaseAdmin
-        .from("leads")
-        .update({ status: newStatus, updated_at: nowIso })
-        .in("id", idChunk);
-      if (error) return { success: false, updatedCount: 0, error: error.message };
+    await withTransaction(async (client) => {
+      for (const idChunk of chunkArray(leadIds, CHUNK_SIZE)) {
+        await client.query(
+          "UPDATE leads SET status = $1, updated_at = now() WHERE id = ANY($2::uuid[])",
+          [newStatus, idChunk]
+        );
 
-      if (["replied", "bounced", "unsubscribed"].includes(newStatus)) {
-        await supabaseAdmin
-          .from("cadence_enrollments")
-          .update({
-            status: newStatus === "replied" ? "replied" : newStatus === "bounced" ? "bounced" : "paused",
-            updated_at: nowIso,
-          })
-          .in("lead_id", idChunk)
-          .eq("status", "active");
+        if (["replied", "bounced", "unsubscribed"].includes(newStatus)) {
+          const enrollStatus =
+            newStatus === "replied"
+              ? "replied"
+              : newStatus === "bounced"
+                ? "bounced"
+                : "paused";
+
+          await client.query(
+            `UPDATE cadence_enrollments
+             SET status = $1, updated_at = now()
+             WHERE lead_id = ANY($2::uuid[]) AND status = 'active'`,
+            [enrollStatus, idChunk]
+          );
+        }
       }
-    }
+    });
 
     return { success: true, updatedCount: leadIds.length };
   } catch (err: any) {
@@ -687,8 +662,7 @@ export async function bulkDeleteLeads(
     if (!leadIds.length) return { success: true, deletedCount: 0 };
 
     for (const idChunk of chunkArray(leadIds, CHUNK_SIZE)) {
-      const { error } = await supabaseAdmin.from("leads").delete().in("id", idChunk);
-      if (error) return { success: false, deletedCount: 0, error: error.message };
+      await query("DELETE FROM leads WHERE id = ANY($1::uuid[])", [idChunk]);
     }
 
     return { success: true, deletedCount: leadIds.length };
@@ -707,28 +681,18 @@ export async function bulkSuppressLeads(
   try {
     if (!leadIds.length) return { success: true, suppressedCount: 0 };
 
-    const { data: leadsData, error: fetchErr } = await supabaseAdmin
-      .from("leads")
-      .select("id, email")
-      .in("id", leadIds);
+    const { rows: leadsData } = await query<{ id: string; email: string }>(
+      "SELECT id, email FROM leads WHERE id = ANY($1::uuid[])",
+      [leadIds]
+    );
 
-    if (fetchErr || !leadsData) {
-      return { success: false, suppressedCount: 0, error: fetchErr?.message || "No se pudieron obtener leads." };
+    if (!leadsData.length) {
+      return { success: false, suppressedCount: 0, error: "No se pudieron obtener leads." };
     }
 
-    const entries = leadsData.map((l) => ({
-      email: l.email.toLowerCase().trim(),
-      reason,
-      source_note: "Marcado desde tabla de contactos",
-    }));
-
-    const { error: supErr } = await supabaseAdmin
-      .from("suppression_list")
-      .upsert(entries, { onConflict: "email" });
-
-    if (supErr) {
-      return { success: false, suppressedCount: 0, error: supErr.message };
-    }
+    const emails = Array.from(
+      new Set(leadsData.map((l) => l.email.toLowerCase().trim()))
+    );
 
     const targetStatus: LeadStatus =
       reason === "bounced"
@@ -737,25 +701,36 @@ export async function bulkSuppressLeads(
           ? "unsubscribed"
           : "unresponsive";
 
-    const nowIso = new Date().toISOString();
-    for (const idChunk of chunkArray(leadIds, CHUNK_SIZE)) {
-      await supabaseAdmin
-        .from("leads")
-        .update({
-          status: targetStatus,
-          validation_status: "suppressed",
-          updated_at: nowIso,
-        })
-        .in("id", idChunk);
+    await withTransaction(async (client) => {
+      for (const emailChunk of chunkArray(emails, CHUNK_SIZE)) {
+        await client.query(
+          `INSERT INTO suppression_list (email, reason, source_note)
+           SELECT unnest($1::text[]), $2, 'Marcado desde tabla de contactos'
+           ON CONFLICT (email) DO UPDATE SET
+             reason = EXCLUDED.reason,
+             source_note = EXCLUDED.source_note`,
+          [emailChunk, reason]
+        );
+      }
 
-      await supabaseAdmin
-        .from("cadence_enrollments")
-        .update({ status: "paused", updated_at: nowIso })
-        .in("lead_id", idChunk)
-        .eq("status", "active");
-    }
+      for (const idChunk of chunkArray(leadIds, CHUNK_SIZE)) {
+        await client.query(
+          `UPDATE leads
+           SET status = $1, validation_status = 'suppressed', updated_at = now()
+           WHERE id = ANY($2::uuid[])`,
+          [targetStatus, idChunk]
+        );
 
-    return { success: true, suppressedCount: entries.length };
+        await client.query(
+          `UPDATE cadence_enrollments
+           SET status = 'paused', updated_at = now()
+           WHERE lead_id = ANY($1::uuid[]) AND status = 'active'`,
+          [idChunk]
+        );
+      }
+    });
+
+    return { success: true, suppressedCount: emails.length };
   } catch (err: any) {
     return { success: false, suppressedCount: 0, error: err?.message || "Error al suprimir leads." };
   }
@@ -766,19 +741,12 @@ export async function advanceLeadStep(
   newStepOrder: number
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const { error } = await supabaseAdmin
-      .from("cadence_enrollments")
-      .update({
-        current_step_order: newStepOrder,
-        last_contacted_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq("lead_id", leadId);
-
-    if (error) {
-      return { success: false, error: error.message };
-    }
-
+    await query(
+      `UPDATE cadence_enrollments
+       SET current_step_order = $1, last_contacted_at = now(), updated_at = now()
+       WHERE lead_id = $2`,
+      [newStepOrder, leadId]
+    );
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Error al avanzar paso" };
@@ -787,8 +755,7 @@ export async function advanceLeadStep(
 
 export async function deleteLead(leadId: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const { error } = await supabaseAdmin.from("leads").delete().eq("id", leadId);
-    if (error) return { success: false, error: error.message };
+    await query("DELETE FROM leads WHERE id = $1", [leadId]);
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Error al eliminar lead" };
@@ -804,95 +771,82 @@ export async function createLead(
       return { success: false, error: "El correo electrónico es obligatorio." };
     }
 
-    let companyId: string | null = null;
-    const companyName = formData.company_name?.trim();
-    if (companyName) {
-      const { data: existingComp } = await supabaseAdmin
-        .from("companies")
-        .select("id")
-        .ilike("name", companyName)
-        .limit(1)
-        .maybeSingle();
+    const newLead = await withTransaction(async (client) => {
+      let companyId: string | null = null;
+      const companyName = formData.company_name?.trim();
+      if (companyName) {
+        const { rows: existingComp } = await client.query<{ id: string }>(
+          "SELECT id FROM companies WHERE LOWER(name) = LOWER($1) LIMIT 1",
+          [companyName]
+        );
 
-      if (existingComp) {
-        companyId = existingComp.id;
-      } else {
-        const { data: newComp, error: newCompErr } = await supabaseAdmin
-          .from("companies")
-          .insert([
-            {
-              name: companyName,
-              website: formData.company_website?.trim() || null,
-              country: formData.company_country?.trim() || null,
-            },
-          ])
-          .select("id")
-          .single();
-
-        if (!newCompErr && newComp) {
-          companyId = newComp.id;
+        if (existingComp[0]) {
+          companyId = existingComp[0].id;
+        } else {
+          const { rows: newComp } = await client.query<{ id: string }>(
+            `INSERT INTO companies (name, website, country)
+             VALUES ($1, $2, $3)
+             RETURNING id`,
+            [
+              companyName,
+              formData.company_website?.trim() || null,
+              formData.company_country?.trim() || null,
+            ]
+          );
+          if (newComp[0]) companyId = newComp[0].id;
         }
       }
-    }
 
-    const initialStatus = formData.cadence_id ? "in_sequence" : formData.status || "new";
+      const initialStatus = formData.cadence_id ? "in_sequence" : formData.status || "new";
 
-    const basePayload: Record<string, unknown> = {
-      email,
-      first_name: formData.first_name?.trim() || "",
-      last_name: formData.last_name?.trim() || null,
-      company_id: companyId,
-      linkedin_url: formData.linkedin_url?.trim() || null,
-      preferred_language: formData.preferred_language || "en",
-      interests: formData.interests || [],
-      status: initialStatus,
-      notes: formData.notes?.trim() || null,
-    };
+      const { rows: insertedRows } = await client.query<{ id: string }>(
+        `INSERT INTO leads (
+           email, first_name, last_name, company_id, linkedin_url,
+           preferred_language, interests, status, notes, phone, instagram_handle, source_id
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, $7::text[], $8, $9, $10, $11, $12)
+         RETURNING id`,
+        [
+          email,
+          formData.first_name?.trim() || "",
+          formData.last_name?.trim() || null,
+          companyId,
+          formData.linkedin_url?.trim() || null,
+          formData.preferred_language || "en",
+          formData.interests || [],
+          initialStatus,
+          formData.notes?.trim() || null,
+          formData.phone?.trim() || null,
+          formData.instagram_handle?.trim().replace(/^@+/, "") || null,
+          formData.source_id || null,
+        ]
+      );
+      const newLeadId = insertedRows[0].id;
 
-    const extendedPayload = {
-      ...basePayload,
-      phone: formData.phone?.trim() || null,
-      instagram_handle: formData.instagram_handle?.trim().replace(/^@+/, "") || null,
-      source_id: formData.source_id || null,
-    };
-
-    let { data: newLead, error: leadErr } = await supabaseAdmin
-      .from("leads")
-      .insert([extendedPayload])
-      .select("*, company:companies(*)")
-      .single();
-
-    if (leadErr && (leadErr.message?.includes("column") || leadErr.code === "42703")) {
-      const fallback = await supabaseAdmin
-        .from("leads")
-        .insert([basePayload])
-        .select("*, company:companies(*)")
-        .single();
-      newLead = fallback.data;
-      leadErr = fallback.error;
-    }
-
-    if (leadErr) {
-      if (leadErr.code === "23505") {
-        return { success: false, error: "Ya existe un contacto registrado con este correo." };
+      if (formData.cadence_id) {
+        await client.query(
+          `INSERT INTO cadence_enrollments (lead_id, cadence_id, current_step_order, status, next_run_at)
+           VALUES ($1, $2, 1, 'active', now())`,
+          [newLeadId, formData.cadence_id]
+        );
       }
-      return { success: false, error: leadErr.message };
-    }
 
-    if (formData.cadence_id && newLead) {
-      await supabaseAdmin.from("cadence_enrollments").insert([
-        {
-          lead_id: newLead.id,
-          cadence_id: formData.cadence_id,
-          current_step_order: 1,
-          status: "active",
-          next_run_at: new Date().toISOString(),
-        },
-      ]);
-    }
+      const { rows: fullLeadRows } = await client.query<Lead>(
+        `SELECT l.*,
+                CASE WHEN c.id IS NOT NULL THEN to_jsonb(c.*) ELSE NULL END AS company
+         FROM leads l
+         LEFT JOIN companies c ON c.id = l.company_id
+         WHERE l.id = $1`,
+        [newLeadId]
+      );
+      return fullLeadRows[0];
+    });
 
-    return { success: true, data: newLead as unknown as Lead };
+    return { success: true, data: newLead };
   } catch (err: any) {
+    if (err?.code === "23505") {
+      return { success: false, error: "Ya existe un contacto registrado con este correo." };
+    }
     return { success: false, error: err?.message || "Error al crear contacto." };
   }
 }
@@ -907,106 +861,109 @@ export async function updateLead(
       return { success: false, error: "El correo electrónico es obligatorio." };
     }
 
-    let companyId: string | null = null;
-    const companyName = formData.company_name?.trim();
-    if (companyName) {
-      const { data: existingComp } = await supabaseAdmin
-        .from("companies")
-        .select("id")
-        .ilike("name", companyName)
-        .limit(1)
-        .maybeSingle();
+    const updatedLead = await withTransaction(async (client) => {
+      let companyId: string | null = null;
+      const companyName = formData.company_name?.trim();
+      if (companyName) {
+        const { rows: existingComp } = await client.query<{ id: string }>(
+          "SELECT id FROM companies WHERE LOWER(name) = LOWER($1) LIMIT 1",
+          [companyName]
+        );
 
-      if (existingComp) {
-        companyId = existingComp.id;
-        await supabaseAdmin
-          .from("companies")
-          .update({
-            country: formData.company_country?.trim() || undefined,
-            website: formData.company_website?.trim() || undefined,
-          })
-          .eq("id", companyId);
-      } else {
-        const { data: newComp } = await supabaseAdmin
-          .from("companies")
-          .insert([
-            {
-              name: companyName,
-              website: formData.company_website?.trim() || null,
-              country: formData.company_country?.trim() || null,
-            },
-          ])
-          .select("id")
-          .single();
-
-        if (newComp) companyId = newComp.id;
+        if (existingComp[0]) {
+          companyId = existingComp[0].id;
+          await client.query(
+            `UPDATE companies
+             SET country = COALESCE($1, country),
+                 website = COALESCE($2, website),
+                 updated_at = now()
+             WHERE id = $3`,
+            [
+              formData.company_country?.trim() || null,
+              formData.company_website?.trim() || null,
+              companyId,
+            ]
+          );
+        } else {
+          const { rows: newComp } = await client.query<{ id: string }>(
+            `INSERT INTO companies (name, website, country)
+             VALUES ($1, $2, $3)
+             RETURNING id`,
+            [
+              companyName,
+              formData.company_website?.trim() || null,
+              formData.company_country?.trim() || null,
+            ]
+          );
+          if (newComp[0]) companyId = newComp[0].id;
+        }
       }
-    }
 
-    const updatePayload: Record<string, unknown> = {
-      email,
-      first_name: formData.first_name?.trim() || "",
-      last_name: formData.last_name?.trim() || null,
-      linkedin_url: formData.linkedin_url?.trim() || null,
-      preferred_language: formData.preferred_language || "en",
-      interests: formData.interests || [],
-      notes: formData.notes?.trim() || null,
-      updated_at: new Date().toISOString(),
-    };
+      const targetStatus = formData.cadence_id ? "in_sequence" : formData.status || null;
 
-    if (companyId !== null) updatePayload.company_id = companyId;
-    if (formData.status) updatePayload.status = formData.status;
-
-    const extendedPayload: Record<string, unknown> = {
-      ...updatePayload,
-      phone: formData.phone?.trim() || null,
-      instagram_handle: formData.instagram_handle?.trim().replace(/^@+/, "") || null,
-    };
-    if (formData.source_id !== undefined) {
-      extendedPayload.source_id = formData.source_id || null;
-    }
-
-    let { data: updatedLead, error: updateErr } = await supabaseAdmin
-      .from("leads")
-      .update(extendedPayload)
-      .eq("id", leadId)
-      .select("*, company:companies(*)")
-      .single();
-
-    if (updateErr && (updateErr.message?.includes("column") || updateErr.code === "42703")) {
-      const fallback = await supabaseAdmin
-        .from("leads")
-        .update(updatePayload)
-        .eq("id", leadId)
-        .select("*, company:companies(*)")
-        .single();
-      updatedLead = fallback.data;
-      updateErr = fallback.error;
-    }
-
-    if (updateErr) {
-      return { success: false, error: updateErr.message };
-    }
-
-    if (formData.cadence_id) {
-      await supabaseAdmin.from("cadence_enrollments").upsert(
-        {
-          lead_id: leadId,
-          cadence_id: formData.cadence_id,
-          current_step_order: 1,
-          status: "active",
-          next_run_at: new Date().toISOString(),
-        },
-        { onConflict: "lead_id,cadence_id" }
+      await client.query(
+        `UPDATE leads
+         SET email = $1,
+             first_name = $2,
+             last_name = $3,
+             linkedin_url = $4,
+             preferred_language = $5,
+             interests = $6::text[],
+             notes = $7,
+             company_id = COALESCE($8, company_id),
+             status = COALESCE($9, status),
+             phone = $10,
+             instagram_handle = $11,
+             source_id = CASE WHEN $12::boolean THEN $13::uuid ELSE source_id END,
+             updated_at = now()
+         WHERE id = $14`,
+        [
+          email,
+          formData.first_name?.trim() || "",
+          formData.last_name?.trim() || null,
+          formData.linkedin_url?.trim() || null,
+          formData.preferred_language || "en",
+          formData.interests || [],
+          formData.notes?.trim() || null,
+          companyId,
+          targetStatus,
+          formData.phone?.trim() || null,
+          formData.instagram_handle?.trim().replace(/^@+/, "") || null,
+          formData.source_id !== undefined,
+          formData.source_id || null,
+          leadId,
+        ]
       );
-      await supabaseAdmin
-        .from("leads")
-        .update({ status: "in_sequence" })
-        .eq("id", leadId);
-    }
 
-    return { success: true, data: updatedLead as unknown as Lead };
+      if (formData.cadence_id) {
+        await client.query(
+          `INSERT INTO cadence_enrollments (lead_id, cadence_id, current_step_order, status, next_run_at)
+           VALUES ($1, $2, 1, 'active', now())
+           ON CONFLICT (lead_id, cadence_id) DO UPDATE SET
+             current_step_order = 1,
+             status = 'active',
+             next_run_at = now(),
+             updated_at = now()`,
+          [leadId, formData.cadence_id]
+        );
+      }
+
+      const { rows: fullLeadRows } = await client.query<Lead>(
+        `SELECT l.*,
+                CASE WHEN c.id IS NOT NULL THEN to_jsonb(c.*) ELSE NULL END AS company
+         FROM leads l
+         LEFT JOIN companies c ON c.id = l.company_id
+         WHERE l.id = $1`,
+        [leadId]
+      );
+      return fullLeadRows[0];
+    });
+
+    return { success: true, data: updatedLead };
   } catch (err: any) {
+    if (err?.code === "23505") {
+      return { success: false, error: "Ya existe otro contacto registrado con este correo." };
+    }
     return { success: false, error: err?.message || "Error al actualizar contacto." };
   }
 }

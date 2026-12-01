@@ -1,68 +1,70 @@
 "use server";
 
-import { supabaseAdmin } from "@/lib/supabase";
+import { query } from "@/lib/db";
 import { checkDailyEmailQuota } from "@/lib/email-limits";
 import { type DashboardStats } from "@/types/database";
 
 export async function getDashboardStats(): Promise<DashboardStats> {
   try {
-    let leadsRes = await supabaseAdmin
-      .from("leads")
-      .select("status, validation_status, relevance_tier");
-
-    if (leadsRes.error) {
-      // Fallback si la migración 002 aún no se ejecutó
-      leadsRes = await supabaseAdmin.from("leads").select("status") as any;
-    }
-
-    const [companiesRes, resourcesRes, cadencesRes, quotaRes] = await Promise.all([
-      supabaseAdmin.from("companies").select("id", { count: "exact", head: true }),
-      supabaseAdmin.from("resources").select("id", { count: "exact", head: true }),
-      supabaseAdmin.from("cadences").select("id", { count: "exact", head: true }),
+    const [leadStatsRes, countsRes, quotaRes] = await Promise.all([
+      query<{
+        total_leads: number;
+        new_leads: number;
+        in_sequence: number;
+        replied: number;
+        assigned_to_sales: number;
+        added_to_master: number;
+        unresponsive: number;
+        bounced: number;
+        unsubscribed: number;
+        mx_valid_leads: number;
+        high_relevance_leads: number;
+      }>(`
+        SELECT
+          COUNT(*)::int AS total_leads,
+          COUNT(*) FILTER (WHERE status = 'new')::int AS new_leads,
+          COUNT(*) FILTER (WHERE status = 'in_sequence')::int AS in_sequence,
+          COUNT(*) FILTER (WHERE status = 'replied')::int AS replied,
+          COUNT(*) FILTER (WHERE status = 'assigned_to_sales')::int AS assigned_to_sales,
+          COUNT(*) FILTER (WHERE status = 'added_to_master')::int AS added_to_master,
+          COUNT(*) FILTER (WHERE status = 'unresponsive')::int AS unresponsive,
+          COUNT(*) FILTER (WHERE status = 'bounced')::int AS bounced,
+          COUNT(*) FILTER (WHERE status = 'unsubscribed')::int AS unsubscribed,
+          COUNT(*) FILTER (WHERE validation_status = 'valid_mx')::int AS mx_valid_leads,
+          COUNT(*) FILTER (WHERE relevance_tier = 'high')::int AS high_relevance_leads
+        FROM leads
+      `),
+      query<{
+        companies_count: number;
+        resources_count: number;
+        cadences_count: number;
+      }>(`
+        SELECT
+          (SELECT COUNT(*)::int FROM companies) AS companies_count,
+          (SELECT COUNT(*)::int FROM resources) AS resources_count,
+          (SELECT COUNT(*)::int FROM cadences) AS cadences_count
+      `),
       checkDailyEmailQuota(),
     ]);
 
-    const leads = (leadsRes.data as any[]) || [];
-    const totalLeads = leads.length;
-
-    const statusCounts = {
-      new: 0,
-      in_sequence: 0,
-      replied: 0,
-      assigned_to_sales: 0,
-      added_to_master: 0,
-      unresponsive: 0,
-      bounced: 0,
-      unsubscribed: 0,
-    };
-
-    let mxValidLeads = 0;
-    let highRelevanceLeads = 0;
-
-    leads.forEach((l) => {
-      const s = l.status as keyof typeof statusCounts;
-      if (statusCounts[s] !== undefined) {
-        statusCounts[s]++;
-      }
-      if (l.validation_status === "valid_mx") mxValidLeads++;
-      if (l.relevance_tier === "high") highRelevanceLeads++;
-    });
+    const ls = leadStatsRes.rows[0];
+    const counts = countsRes.rows[0];
 
     return {
-      totalLeads,
-      newLeads: statusCounts.new,
-      inSequence: statusCounts.in_sequence,
-      replied: statusCounts.replied,
-      assignedToSales: statusCounts.assigned_to_sales,
-      addedToMaster: statusCounts.added_to_master,
-      unresponsive: statusCounts.unresponsive,
-      bounced: statusCounts.bounced,
-      unsubscribed: statusCounts.unsubscribed,
-      mxValidLeads,
-      highRelevanceLeads,
-      totalCompanies: companiesRes.count || 0,
-      totalResources: resourcesRes.count || 0,
-      totalCadences: cadencesRes.count || 0,
+      totalLeads: ls?.total_leads || 0,
+      newLeads: ls?.new_leads || 0,
+      inSequence: ls?.in_sequence || 0,
+      replied: ls?.replied || 0,
+      assignedToSales: ls?.assigned_to_sales || 0,
+      addedToMaster: ls?.added_to_master || 0,
+      unresponsive: ls?.unresponsive || 0,
+      bounced: ls?.bounced || 0,
+      unsubscribed: ls?.unsubscribed || 0,
+      mxValidLeads: ls?.mx_valid_leads || 0,
+      highRelevanceLeads: ls?.high_relevance_leads || 0,
+      totalCompanies: counts?.companies_count || 0,
+      totalResources: counts?.resources_count || 0,
+      totalCadences: counts?.cadences_count || 0,
       quota: {
         canSend: quotaRes.canSend,
         emailsSentToday: quotaRes.emailsSentToday,

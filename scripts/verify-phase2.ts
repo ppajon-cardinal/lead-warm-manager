@@ -7,10 +7,10 @@ import { createCadenceWithSteps, getCadences } from "../app/actions/cadences";
 import { getDashboardStats } from "../app/actions/stats";
 
 async function main() {
-  console.log("=== INICIANDO VERIFICACIÓN DE LA FASE 2 EN SUPABASE ===");
+  console.log("=== INICIANDO VERIFICACIÓN DE LA FASE 2 EN POSTGRESQL ===");
 
   // 1. Verificar Recursos
-  console.log("\n1. Verificando / Creando Recursos de Valor en Supabase...");
+  console.log("\n1. Verificando / Creando Recursos de Valor en PostgreSQL...");
   let currentResources = await getResources();
   if (currentResources.length === 0) {
     console.log("-> Insertando recursos iniciales de turismo receptivo...");
@@ -79,11 +79,11 @@ async function main() {
 
   console.log(`-> Leads válidos en CSV: ${parseResult.validLeads.length}`);
   const importRes = await importLeadsBatch(parseResult.validLeads);
-  console.log("-> Resultado de la importación a Supabase:", importRes);
+  console.log("-> Resultado de la importación a PostgreSQL:", importRes);
 
-  // 4. Consultar Leads en Supabase
+  // 4. Consultar Leads en PostgreSQL
   const allLeads = await getLeads();
-  console.log(`✅ Total de leads guardados en Supabase: ${allLeads.length}`);
+  console.log(`✅ Total de leads guardados en PostgreSQL: ${allLeads.length}`);
   allLeads.forEach((l) => {
     console.log(`   - ${l.first_name} ${l.last_name || ""} | ${l.email} | Empresa: ${l.company?.name || "N/A"} | Estado: ${l.status}`);
   });
@@ -97,7 +97,7 @@ async function main() {
   console.log(`Cadencias: ${stats.totalCadences}`);
   console.log(`Emails enviados hoy: ${stats.quota.emailsSentToday}/${stats.quota.dailyLimit}`);
 
-  console.log("\n>>> ¡FASE 2 VERIFICADA EXITOSAMENTE EN SUPABASE! <<<");
+  console.log("\n>>> ¡FASE 2 VERIFICADA EXITOSAMENTE EN POSTGRESQL! <<<");
 }
 
 main().catch((err) => {

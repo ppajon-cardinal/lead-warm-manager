@@ -2,6 +2,9 @@
 const nextConfig = {
   reactStrictMode: true,
   output: "standalone",
+  outputFileTracingIncludes: {
+    "/**": ["./db/migrations/**/*"],
+  },
 };
 
 export default nextConfig;

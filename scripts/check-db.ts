@@ -1,17 +1,14 @@
-import { createClient } from "@supabase/supabase-js";
-
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (!supabaseUrl || !serviceRoleKey) {
-  console.error("❌ Definí NEXT_PUBLIC_SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY en .env.local");
-  process.exit(1);
-}
-
-const supabase = createClient(supabaseUrl, serviceRoleKey);
+import { ensureMigrated, getPool, query } from "../lib/db";
 
 async function check() {
-  console.log("Probando conexión a Supabase...");
+  if (!process.env.DATABASE_URL) {
+    console.error("❌ Definí DATABASE_URL en .env.local");
+    process.exit(1);
+  }
+
+  console.log("Probando conexión y migraciones en PostgreSQL...");
+  await ensureMigrated();
+
   const tables = [
     "companies",
     "resources",
@@ -24,16 +21,22 @@ async function check() {
     "lead_sources",
     "import_batches",
     "suppression_list",
+    "lead_replies",
   ];
 
   for (const table of tables) {
-    const { data, error } = await supabase.from(table).select("*").limit(1);
-    if (error) {
-      console.log(`❌ Tabla '${table}': ${error.message} (Código: ${error.code})`);
-    } else {
-      console.log(`✅ Tabla '${table}': Conectada y accesible (filas: ${data.length})`);
+    try {
+      const { rows } = await query(`SELECT COUNT(*)::int AS count FROM ${table}`);
+      console.log(`✅ Tabla '${table}': Conectada y accesible (filas: ${rows[0]?.count ?? 0})`);
+    } catch (err: any) {
+      console.log(`❌ Tabla '${table}': ${err?.message} (Código: ${err?.code})`);
     }
   }
+
+  await getPool().end();
 }
 
-check().catch(console.error);
+check().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

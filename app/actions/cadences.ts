@@ -1,35 +1,36 @@
 "use server";
 
-import { supabaseAdmin } from "@/lib/supabase";
+import { query, withTransaction } from "@/lib/db";
 import {
   type Cadence,
   type CadenceStep,
-  type CadenceChannel,
-  type CreateCadenceStepInput,
   type CreateCadenceInput,
 } from "@/types/database";
 
 export async function getCadences(): Promise<Cadence[]> {
   try {
-    const { data, error } = await supabaseAdmin
-      .from("cadences")
-      .select("*, steps:cadence_steps(*, resource:resources(*))")
-      .order("created_at", { ascending: false });
+    const [cadencesRes, stepsRes] = await Promise.all([
+      query<Cadence>("SELECT * FROM cadences ORDER BY created_at DESC"),
+      query<CadenceStep>(
+        `SELECT cs.*,
+                CASE WHEN r.id IS NOT NULL THEN to_jsonb(r.*) ELSE NULL END AS resource
+         FROM cadence_steps cs
+         LEFT JOIN resources r ON r.id = cs.resource_id
+         ORDER BY cs.step_order ASC`
+      ),
+    ]);
 
-    if (error) {
-      console.error("Error al obtener cadencias:", error);
-      return [];
+    const stepsByCadence = new Map<string, CadenceStep[]>();
+    for (const step of stepsRes.rows) {
+      const list = stepsByCadence.get(step.cadence_id) || [];
+      list.push(step);
+      stepsByCadence.set(step.cadence_id, list);
     }
 
-    // Ordenar los pasos por step_order
-    const formatted = (data as Cadence[]).map((cadence) => ({
+    return cadencesRes.rows.map((cadence) => ({
       ...cadence,
-      steps: cadence.steps
-        ? [...cadence.steps].sort((a, b) => a.step_order - b.step_order)
-        : [],
+      steps: stepsByCadence.get(cadence.id) || [],
     }));
-
-    return formatted;
   } catch (err) {
     console.error("Error inesperado en getCadences:", err);
     return [];
@@ -48,44 +49,37 @@ export async function createCadenceWithSteps(
       return { success: false, error: "La cadencia debe tener al menos un paso." };
     }
 
-    // 1. Crear cabecera de cadencia
-    const { data: cadence, error: cadErr } = await supabaseAdmin
-      .from("cadences")
-      .insert([
-        {
-          name: input.name.trim(),
-          description: input.description?.trim() || null,
-          is_active: true,
-        },
-      ])
-      .select("id")
-      .single();
+    const cadenceId = await withTransaction(async (client) => {
+      const { rows } = await client.query<{ id: string }>(
+        `INSERT INTO cadences (name, description, is_active)
+         VALUES ($1, $2, true)
+         RETURNING id`,
+        [input.name.trim(), input.description?.trim() || null]
+      );
+      const newCadenceId = rows[0].id;
 
-    if (cadErr || !cadence) {
-      return { success: false, error: cadErr?.message || "Error al crear la cadencia" };
-    }
+      for (let index = 0; index < input.steps.length; index++) {
+        const step = input.steps[index];
+        await client.query(
+          `INSERT INTO cadence_steps
+             (cadence_id, step_order, delay_days, channel, template_subject, template_body, resource_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            newCadenceId,
+            index + 1,
+            step.delay_days || 0,
+            step.channel,
+            step.template_subject?.trim() || null,
+            step.template_body.trim(),
+            step.resource_id || null,
+          ]
+        );
+      }
 
-    // 2. Insertar pasos
-    const stepsToInsert = input.steps.map((step, index) => ({
-      cadence_id: cadence.id,
-      step_order: index + 1,
-      delay_days: step.delay_days || 0,
-      channel: step.channel,
-      template_subject: step.template_subject?.trim() || null,
-      template_body: step.template_body.trim(),
-      resource_id: step.resource_id || null,
-    }));
+      return newCadenceId;
+    });
 
-    const { error: stepsErr } = await supabaseAdmin
-      .from("cadence_steps")
-      .insert(stepsToInsert);
-
-    if (stepsErr) {
-      console.error("Error al insertar pasos de cadencia:", stepsErr);
-      return { success: false, error: stepsErr.message };
-    }
-
-    return { success: true, cadenceId: cadence.id };
+    return { success: true, cadenceId };
   } catch (err: any) {
     return { success: false, error: err?.message || "Error al crear la cadencia." };
   }
@@ -104,50 +98,45 @@ export async function updateCadenceWithSteps(
       return { success: false, error: "La secuencia debe tener al menos un paso." };
     }
 
-    // 1. Actualizar cabecera
-    const { error: cadErr } = await supabaseAdmin
-      .from("cadences")
-      .update({
-        name: input.name.trim(),
-        description: input.description?.trim() || null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", cadenceId);
+    await withTransaction(async (client) => {
+      await client.query(
+        `UPDATE cadences
+         SET name = $1, description = $2, updated_at = now()
+         WHERE id = $3`,
+        [input.name.trim(), input.description?.trim() || null, cadenceId]
+      );
 
-    if (cadErr) {
-      return { success: false, error: cadErr.message };
-    }
+      // Actualizar/insertar pasos sin borrar los existentes (preserva UUIDs y trazabilidad en outreach_logs)
+      for (let index = 0; index < input.steps.length; index++) {
+        const step = input.steps[index];
+        await client.query(
+          `INSERT INTO cadence_steps
+             (cadence_id, step_order, delay_days, channel, template_subject, template_body, resource_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)
+           ON CONFLICT (cadence_id, step_order) DO UPDATE SET
+             delay_days = EXCLUDED.delay_days,
+             channel = EXCLUDED.channel,
+             template_subject = EXCLUDED.template_subject,
+             template_body = EXCLUDED.template_body,
+             resource_id = EXCLUDED.resource_id,
+             updated_at = now()`,
+          [
+            cadenceId,
+            index + 1,
+            step.delay_days || 0,
+            step.channel,
+            step.template_subject?.trim() || null,
+            step.template_body.trim(),
+            step.resource_id || null,
+          ]
+        );
+      }
 
-    // 2. Actualizar/insertar pasos sin borrar los existentes (preserva UUIDs y trazabilidad en outreach_logs)
-    const stepsToUpsert = input.steps.map((step, index) => ({
-      cadence_id: cadenceId,
-      step_order: index + 1,
-      delay_days: step.delay_days || 0,
-      channel: step.channel,
-      template_subject: step.template_subject?.trim() || null,
-      template_body: step.template_body.trim(),
-      resource_id: step.resource_id || null,
-      updated_at: new Date().toISOString(),
-    }));
-
-    const { error: stepsErr } = await supabaseAdmin
-      .from("cadence_steps")
-      .upsert(stepsToUpsert, { onConflict: "cadence_id,step_order" });
-
-    if (stepsErr) {
-      return { success: false, error: stepsErr.message };
-    }
-
-    // Eliminar solo los pasos sobrantes si la secuencia ahora tiene menos pasos
-    const { error: cleanupErr } = await supabaseAdmin
-      .from("cadence_steps")
-      .delete()
-      .eq("cadence_id", cadenceId)
-      .gt("step_order", input.steps.length);
-
-    if (cleanupErr) {
-      return { success: false, error: cleanupErr.message };
-    }
+      await client.query(
+        "DELETE FROM cadence_steps WHERE cadence_id = $1 AND step_order > $2",
+        [cadenceId, input.steps.length]
+      );
+    });
 
     return { success: true };
   } catch (err: any) {
@@ -160,12 +149,10 @@ export async function toggleCadenceStatus(
   isActive: boolean
 ): Promise<{ success: boolean; error?: string }> {
   try {
-    const { error } = await supabaseAdmin
-      .from("cadences")
-      .update({ is_active: isActive })
-      .eq("id", id);
-
-    if (error) return { success: false, error: error.message };
+    await query(
+      "UPDATE cadences SET is_active = $1, updated_at = now() WHERE id = $2",
+      [isActive, id]
+    );
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Error al alternar estado" };
@@ -174,8 +161,7 @@ export async function toggleCadenceStatus(
 
 export async function deleteCadence(id: string): Promise<{ success: boolean; error?: string }> {
   try {
-    const { error } = await supabaseAdmin.from("cadences").delete().eq("id", id);
-    if (error) return { success: false, error: error.message };
+    await query("DELETE FROM cadences WHERE id = $1", [id]);
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Error al eliminar cadencia" };

@@ -85,7 +85,7 @@ export default function HomePage() {
       setSources(srcData);
       setStats(statsData);
     } catch (err) {
-      console.error("Error al cargar datos de Supabase:", err);
+      console.error("Error al cargar datos de PostgreSQL:", err);
     } finally {
       setIsLoading(false);
     }

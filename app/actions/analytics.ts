@@ -1,6 +1,6 @@
 "use server";
 
-import { supabaseAdmin } from "@/lib/supabase";
+import { query } from "@/lib/db";
 
 export interface DeliverabilityMetrics {
   totalSent: number;
@@ -83,22 +83,38 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
 
   try {
     const [logsRes, sourcesRes, leadsRes, repliesRes, warmupRes] = await Promise.all([
-      supabaseAdmin
-        .from("outreach_logs")
-        .select("status, delivered_at, opened_at, clicked_at, bounced_at")
-        .eq("channel", "email"),
-      supabaseAdmin.from("lead_sources").select("*").order("annual_cost_usd", { ascending: false }),
-      supabaseAdmin.from("leads").select("status, source_id, validation_status"),
-      supabaseAdmin
-        .from("lead_replies")
-        .select("id, lead_id, from_email, subject, body_text, received_at, lead:leads(first_name, last_name, status, company:companies(name))")
-        .order("received_at", { ascending: false })
-        .limit(20),
-      supabaseAdmin.from("domain_warmup_settings").select("*").limit(1).maybeSingle(),
+      query<{
+        status: string;
+        delivered_at: string | null;
+        opened_at: string | null;
+        clicked_at: string | null;
+        bounced_at: string | null;
+      }>(
+        "SELECT status, delivered_at, opened_at, clicked_at, bounced_at FROM outreach_logs WHERE channel = 'email'"
+      ),
+      query("SELECT * FROM lead_sources ORDER BY annual_cost_usd DESC"),
+      query<{ status: string; source_id: string | null; validation_status: string }>(
+        "SELECT status, source_id, validation_status FROM leads"
+      ),
+      query<LeadReplyItem>(
+        `SELECT lr.id, lr.lead_id, lr.from_email, lr.subject, lr.body_text, lr.received_at,
+                CASE WHEN l.id IS NOT NULL THEN jsonb_build_object(
+                  'first_name', l.first_name,
+                  'last_name', l.last_name,
+                  'status', l.status,
+                  'company', CASE WHEN c.id IS NOT NULL THEN jsonb_build_object('name', c.name) ELSE NULL END
+                ) ELSE NULL END AS lead
+         FROM lead_replies lr
+         LEFT JOIN leads l ON l.id = lr.lead_id
+         LEFT JOIN companies c ON c.id = l.company_id
+         ORDER BY lr.received_at DESC
+         LIMIT 20`
+      ),
+      query("SELECT * FROM domain_warmup_settings LIMIT 1"),
     ]);
 
     // 1. Entregabilidad
-    const logs = (logsRes.data as any[]) || [];
+    const logs = logsRes.rows;
     const totalSent = logs.filter((l) => l.status !== "failed").length;
     const failed = logs.filter((l) => l.status === "failed").length;
     const bounced = logs.filter((l) => l.status === "bounced" || Boolean(l.bounced_at)).length;
@@ -107,8 +123,7 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
     ).length;
     const clicked = logs.filter((l) => l.status === "clicked" || Boolean(l.clicked_at)).length;
     const delivered = logs.filter(
-      (l) =>
-        ["delivered", "opened", "clicked"].includes(l.status) || Boolean(l.delivered_at)
+      (l) => ["delivered", "opened", "clicked"].includes(l.status) || Boolean(l.delivered_at)
     ).length;
 
     const deliverability: DeliverabilityMetrics = {
@@ -125,8 +140,8 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
     };
 
     // 2. ROI por fuente
-    const sources = (sourcesRes.data as any[]) || [];
-    const leads = (leadsRes.data as any[]) || [];
+    const sources = sourcesRes.rows;
+    const leads = leadsRes.rows;
 
     const sourceRoi: SourceRoiRow[] = sources.map((src) => {
       const srcLeads = leads.filter((l) => l.source_id === src.id);
@@ -155,21 +170,20 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
         addedToMaster,
         bounced: srcBounced,
         replyRatePct: pct(replied, contactedOrWarm || totalLeads),
-        costPerValidLead: cost > 0 && (mxValidLeads || totalLeads) > 0
-          ? Number((cost / (mxValidLeads || totalLeads)).toFixed(2))
-          : null,
+        costPerValidLead:
+          cost > 0 && (mxValidLeads || totalLeads) > 0
+            ? Number((cost / (mxValidLeads || totalLeads)).toFixed(2))
+            : null,
         costPerReply: cost > 0 && replied > 0 ? Number((cost / replied).toFixed(2)) : null,
         costPerMaster: cost > 0 && addedToMaster > 0 ? Number((cost / addedToMaster).toFixed(2)) : null,
       };
     });
 
     // 3. Respuestas recientes
-    const recentReplies: LeadReplyItem[] = repliesRes.error
-      ? []
-      : ((repliesRes.data as unknown as LeadReplyItem[]) || []);
+    const recentReplies = repliesRes.rows;
 
     // 4. Warmup settings
-    const w = warmupRes.data as any;
+    const w = warmupRes.rows[0];
     const warmup: WarmupSettingsSummary = w
       ? {
           id: w.id,
@@ -217,11 +231,10 @@ export async function updateWarmupControls(params: {
 }): Promise<{ success: boolean; error?: string }> {
   try {
     const senderEmail = process.env.RESEND_FROM_EMAIL || "info@latincoming.com";
-    const { data: existing } = await supabaseAdmin
-      .from("domain_warmup_settings")
-      .select("id")
-      .limit(1)
-      .maybeSingle();
+    const { rows: existingRows } = await query<{ id: string }>(
+      "SELECT id FROM domain_warmup_settings LIMIT 1"
+    );
+    const existing = existingRows[0];
 
     const safeLimit =
       params.dailyLimit !== undefined
@@ -229,28 +242,21 @@ export async function updateWarmupControls(params: {
         : undefined;
 
     if (existing?.id) {
-      const updatePayload: Record<string, unknown> = {
-        updated_at: new Date().toISOString(),
-      };
-      if (safeLimit !== undefined) updatePayload.current_daily_limit = safeLimit;
-      if (params.isPaused !== undefined) updatePayload.is_paused = params.isPaused;
-
-      const { error } = await supabaseAdmin
-        .from("domain_warmup_settings")
-        .update(updatePayload)
-        .eq("id", existing.id);
-
-      if (error) return { success: false, error: error.message };
+      await query(
+        `UPDATE domain_warmup_settings
+         SET current_daily_limit = COALESCE($1, current_daily_limit),
+             is_paused = COALESCE($2, is_paused),
+             updated_at = now()
+         WHERE id = $3`,
+        [safeLimit ?? null, params.isPaused ?? null, existing.id]
+      );
     } else {
-      const { error } = await supabaseAdmin.from("domain_warmup_settings").insert([
-        {
-          sender_email: senderEmail,
-          current_daily_limit: safeLimit ?? 15,
-          target_daily_limit: 30,
-          is_paused: params.isPaused ?? false,
-        },
-      ]);
-      if (error) return { success: false, error: error.message };
+      await query(
+        `INSERT INTO domain_warmup_settings
+           (sender_email, current_daily_limit, target_daily_limit, is_paused)
+         VALUES ($1, $2, 30, $3)`,
+        [senderEmail, safeLimit ?? 15, params.isPaused ?? false]
+      );
     }
 
     return { success: true };

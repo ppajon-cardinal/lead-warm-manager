@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase";
+import { query } from "@/lib/db";
 import { sendEmailSafe, DEFAULT_FROM_EMAIL, DEFAULT_REPLY_TO_EMAIL } from "@/lib/resend";
 import { checkDailyEmailQuota, getRandomEmailDelayMs } from "@/lib/email-limits";
 import { renderEmailTemplate } from "@/lib/template-engine";
@@ -37,11 +37,8 @@ export async function GET(req: NextRequest) {
 
   try {
     // 1. Leer configuración de calentamiento si existe en BD
-    const { data: warmupRow } = await supabaseAdmin
-      .from("domain_warmup_settings")
-      .select("*")
-      .limit(1)
-      .maybeSingle();
+    const { rows: warmupRows } = await query("SELECT * FROM domain_warmup_settings LIMIT 1");
+    const warmupRow = warmupRows[0];
 
     if (warmupRow?.is_paused) {
       return NextResponse.json({
@@ -62,21 +59,20 @@ export async function GET(req: NextRequest) {
 
     // 2. Circuit Breaker de Rebotes (últimos 7 días)
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-    const { data: recentLogs } = await supabaseAdmin
-      .from("outreach_logs")
-      .select("status")
-      .eq("channel", "email")
-      .gte("sent_at", sevenDaysAgo);
+    const { rows: recentLogs } = await query<{ status: string }>(
+      "SELECT status FROM outreach_logs WHERE channel = 'email' AND sent_at >= $1",
+      [sevenDaysAgo]
+    );
 
-    if (recentLogs && recentLogs.length >= 10) {
+    if (recentLogs.length >= 10) {
       const bouncedCount = recentLogs.filter((l) => l.status === "bounced").length;
       const bounceRatePct = (bouncedCount / recentLogs.length) * 100;
       if (bounceRatePct > maxBouncePct) {
         if (warmupRow?.id && !dryRun) {
-          await supabaseAdmin
-            .from("domain_warmup_settings")
-            .update({ is_paused: true, updated_at: new Date().toISOString() })
-            .eq("id", warmupRow.id);
+          await query(
+            "UPDATE domain_warmup_settings SET is_paused = true, updated_at = now() WHERE id = $1",
+            [warmupRow.id]
+          );
         }
         return NextResponse.json({
           ok: false,
@@ -103,29 +99,42 @@ export async function GET(req: NextRequest) {
     const maxToProcess = Math.min(batchSize, quota.remainingToday);
     const nowIso = new Date().toISOString();
 
-    // 4. Buscar inscripciones activas vencidas
-    const { data: dueEnrollments, error: enrollErr } = await supabaseAdmin
-      .from("cadence_enrollments")
-      .select(`
-        *,
-        lead:leads(*, company:companies(*)),
-        cadence:cadences(
-          id,
-          name,
-          is_active,
-          steps:cadence_steps(*, resource:resources(*))
-        )
-      `)
-      .eq("status", "active")
-      .lte("next_run_at", nowIso)
-      .order("next_run_at", { ascending: true })
-      .limit(maxToProcess);
+    // 4. Buscar inscripciones activas vencidas con lead, empresa y cadencia
+    const { rows: dueEnrollments } = await query<any>(
+      `SELECT
+         ce.*,
+         CASE WHEN l.id IS NOT NULL THEN (
+           to_jsonb(l.*) || jsonb_build_object(
+             'company', CASE WHEN c.id IS NOT NULL THEN to_jsonb(c.*) ELSE NULL END
+           )
+         ) ELSE NULL END AS lead,
+         CASE WHEN cad.id IS NOT NULL THEN jsonb_build_object(
+           'id', cad.id,
+           'name', cad.name,
+           'is_active', cad.is_active,
+           'steps', COALESCE((
+             SELECT jsonb_agg(
+               to_jsonb(cs.*) || jsonb_build_object(
+                 'resource', CASE WHEN r.id IS NOT NULL THEN to_jsonb(r.*) ELSE NULL END
+               )
+               ORDER BY cs.step_order ASC
+             )
+             FROM cadence_steps cs
+             LEFT JOIN resources r ON r.id = cs.resource_id
+             WHERE cs.cadence_id = cad.id
+           ), '[]'::jsonb)
+         ) ELSE NULL END AS cadence
+       FROM cadence_enrollments ce
+       LEFT JOIN leads l ON l.id = ce.lead_id
+       LEFT JOIN companies c ON c.id = l.company_id
+       LEFT JOIN cadences cad ON cad.id = ce.cadence_id
+       WHERE ce.status = 'active' AND ce.next_run_at <= $1
+       ORDER BY ce.next_run_at ASC
+       LIMIT $2`,
+      [nowIso, maxToProcess]
+    );
 
-    if (enrollErr) {
-      return NextResponse.json({ ok: false, error: enrollErr.message }, { status: 500 });
-    }
-
-    if (!dueEnrollments || dueEnrollments.length === 0) {
+    if (dueEnrollments.length === 0) {
       return NextResponse.json({
         ok: true,
         processed: 0,
@@ -143,7 +152,7 @@ export async function GET(req: NextRequest) {
     }[] = [];
 
     for (let i = 0; i < dueEnrollments.length; i++) {
-      const enrollment: any = dueEnrollments[i];
+      const enrollment = dueEnrollments[i];
       const lead = enrollment.lead;
       const cadence = enrollment.cadence;
 
@@ -152,11 +161,11 @@ export async function GET(req: NextRequest) {
       }
 
       // Verificar si el lead fue suprimido, rebotado o ya respondió
-      const { data: suppressed } = await supabaseAdmin
-        .from("suppression_list")
-        .select("reason")
-        .eq("email", lead.email.toLowerCase().trim())
-        .maybeSingle();
+      const { rows: suppressedRows } = await query<{ reason: string }>(
+        "SELECT reason FROM suppression_list WHERE email = $1 LIMIT 1",
+        [lead.email.toLowerCase().trim()]
+      );
+      const suppressed = suppressedRows[0];
 
       if (
         suppressed ||
@@ -164,16 +173,18 @@ export async function GET(req: NextRequest) {
         ["invalid_mx", "role_blocked", "suppressed"].includes(lead.validation_status)
       ) {
         if (!dryRun) {
-          await supabaseAdmin
-            .from("cadence_enrollments")
-            .update({ status: "paused", updated_at: new Date().toISOString() })
-            .eq("id", enrollment.id);
+          await query(
+            "UPDATE cadence_enrollments SET status = 'paused', updated_at = now() WHERE id = $1",
+            [enrollment.id]
+          );
         }
         results.push({
           leadEmail: lead.email,
           status: "skipped_protected",
           stepOrder: enrollment.current_step_order,
-          note: suppressed ? `En blacklist (${suppressed.reason})` : `Estado protegido (${lead.status})`,
+          note: suppressed
+            ? `En blacklist (${suppressed.reason})`
+            : `Estado protegido (${lead.status})`,
         });
         continue;
       }
@@ -187,15 +198,15 @@ export async function GET(req: NextRequest) {
 
       if (!currentStep) {
         if (!dryRun) {
-          await supabaseAdmin
-            .from("cadence_enrollments")
-            .update({ status: "completed", updated_at: new Date().toISOString() })
-            .eq("id", enrollment.id);
+          await query(
+            "UPDATE cadence_enrollments SET status = 'completed', updated_at = now() WHERE id = $1",
+            [enrollment.id]
+          );
           if (lead.status === "in_sequence") {
-            await supabaseAdmin
-              .from("leads")
-              .update({ status: "unresponsive", updated_at: new Date().toISOString() })
-              .eq("id", lead.id);
+            await query(
+              "UPDATE leads SET status = 'unresponsive', updated_at = now() WHERE id = $1",
+              [lead.id]
+            );
           }
         }
         continue;
@@ -248,18 +259,12 @@ export async function GET(req: NextRequest) {
         });
 
         // Registrar en outreach_logs
-        await supabaseAdmin.from("outreach_logs").insert([
-          {
-            lead_id: lead.id,
-            cadence_step_id: currentStep.id,
-            channel: "email",
-            subject: rendered.subject,
-            message_body: rendered.html,
-            resend_email_id: sent?.id || null,
-            status: "sent",
-            sent_at: new Date().toISOString(),
-          },
-        ]);
+        await query(
+          `INSERT INTO outreach_logs
+             (lead_id, cadence_step_id, channel, subject, message_body, resend_email_id, status, sent_at)
+           VALUES ($1, $2, 'email', $3, $4, $5, 'sent', now())`,
+          [lead.id, currentStep.id, rendered.subject, rendered.html, sent?.id || null]
+        );
 
         // Programar siguiente paso o completar secuencia
         const nextStep = steps.find(
@@ -271,24 +276,24 @@ export async function GET(req: NextRequest) {
             Date.now() + (nextStep.delay_days || 1) * 24 * 60 * 60 * 1000
           ).toISOString();
 
-          await supabaseAdmin
-            .from("cadence_enrollments")
-            .update({
-              current_step_order: nextStep.step_order,
-              last_contacted_at: new Date().toISOString(),
-              next_run_at: nextRunAt,
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", enrollment.id);
+          await query(
+            `UPDATE cadence_enrollments
+             SET current_step_order = $1,
+                 last_contacted_at = now(),
+                 next_run_at = $2,
+                 updated_at = now()
+             WHERE id = $3`,
+            [nextStep.step_order, nextRunAt, enrollment.id]
+          );
         } else {
-          await supabaseAdmin
-            .from("cadence_enrollments")
-            .update({
-              status: "completed",
-              last_contacted_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            })
-            .eq("id", enrollment.id);
+          await query(
+            `UPDATE cadence_enrollments
+             SET status = 'completed',
+                 last_contacted_at = now(),
+                 updated_at = now()
+             WHERE id = $1`,
+            [enrollment.id]
+          );
         }
 
         results.push({
@@ -304,18 +309,18 @@ export async function GET(req: NextRequest) {
           await sleep(delayMs);
         }
       } catch (sendErr: any) {
-        await supabaseAdmin.from("outreach_logs").insert([
-          {
-            lead_id: lead.id,
-            cadence_step_id: currentStep.id,
-            channel: "email",
-            subject: rendered.subject,
-            message_body: rendered.html,
-            status: "failed",
-            error_message: sendErr?.message || "Error de envío",
-            sent_at: new Date().toISOString(),
-          },
-        ]);
+        await query(
+          `INSERT INTO outreach_logs
+             (lead_id, cadence_step_id, channel, subject, message_body, status, error_message, sent_at)
+           VALUES ($1, $2, 'email', $3, $4, 'failed', $5, now())`,
+          [
+            lead.id,
+            currentStep.id,
+            rendered.subject,
+            rendered.html,
+            sendErr?.message || "Error de envío",
+          ]
+        );
 
         results.push({
           leadEmail: lead.email,

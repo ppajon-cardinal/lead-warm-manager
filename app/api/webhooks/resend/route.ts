@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase";
+import { query, withTransaction } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -67,85 +67,91 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, ignored: true });
     }
 
-    const nowIso = new Date().toISOString();
-
     // Buscar log de envío por resend_email_id
-    const { data: logRow } = await supabaseAdmin
-      .from("outreach_logs")
-      .select("id, lead_id, status")
-      .eq("resend_email_id", resendEmailId)
-      .maybeSingle();
+    const { rows: logRows } = await query<{
+      id: string;
+      lead_id: string;
+      status: string;
+    }>(
+      "SELECT id, lead_id, status FROM outreach_logs WHERE resend_email_id = $1 LIMIT 1",
+      [resendEmailId]
+    );
+    const logRow = logRows[0];
 
-    if (logRow) {
-      const updates: Record<string, unknown> = {};
+    await withTransaction(async (client) => {
+      if (logRow) {
+        const setClauses: string[] = [];
+        const params: any[] = [];
 
-      if (type === "email.delivered") {
-        if (logRow.status === "sent") updates.status = "delivered";
-        updates.delivered_at = nowIso;
-      } else if (type === "email.opened") {
-        if (!["clicked", "bounced"].includes(logRow.status)) updates.status = "opened";
-        updates.opened_at = nowIso;
-      } else if (type === "email.clicked") {
-        if (logRow.status !== "bounced") updates.status = "clicked";
-        updates.clicked_at = nowIso;
-      } else if (type === "email.bounced") {
-        updates.status = "bounced";
-        updates.bounced_at = nowIso;
-        updates.error_message = data.bounce?.message || "Hard bounce reportado por Resend";
-      } else if (type === "email.complained") {
-        updates.status = "bounced";
-        updates.complained_at = nowIso;
-        updates.error_message = "Queja de spam reportada por destinatario";
-      }
+        const pushUpdate = (col: string, val: unknown) => {
+          params.push(val);
+          setClauses.push(`${col} = $${params.length}`);
+        };
 
-      if (Object.keys(updates).length > 0) {
-        await supabaseAdmin
-          .from("outreach_logs")
-          .update(updates)
-          .eq("id", logRow.id);
-      }
-    }
-
-    // Protección crítica de dominio: en rebote o queja de spam, suprimir y pausar inmediatamente
-    if (type === "email.bounced" || type === "email.complained") {
-      const reason = type === "email.complained" ? "complained" : "bounced";
-      const targetLeadStatus = type === "email.complained" ? "unsubscribed" : "bounced";
-
-      if (recipientEmail) {
-        await supabaseAdmin
-          .from("suppression_list")
-          .upsert(
-            [
-              {
-                email: recipientEmail,
-                reason,
-                source_note: `Resend webhook (${type})`,
-              },
-            ],
-            { onConflict: "email" }
+        if (type === "email.delivered") {
+          if (logRow.status === "sent") pushUpdate("status", "delivered");
+          pushUpdate("delivered_at", new Date().toISOString());
+        } else if (type === "email.opened") {
+          if (!["clicked", "bounced"].includes(logRow.status)) pushUpdate("status", "opened");
+          pushUpdate("opened_at", new Date().toISOString());
+        } else if (type === "email.clicked") {
+          if (logRow.status !== "bounced") pushUpdate("status", "clicked");
+          pushUpdate("clicked_at", new Date().toISOString());
+        } else if (type === "email.bounced") {
+          pushUpdate("status", "bounced");
+          pushUpdate("bounced_at", new Date().toISOString());
+          pushUpdate(
+            "error_message",
+            data.bounce?.message || "Hard bounce reportado por Resend"
           );
+        } else if (type === "email.complained") {
+          pushUpdate("status", "bounced");
+          pushUpdate("complained_at", new Date().toISOString());
+          pushUpdate("error_message", "Queja de spam reportada por destinatario");
+        }
+
+        if (setClauses.length > 0) {
+          params.push(logRow.id);
+          await client.query(
+            `UPDATE outreach_logs SET ${setClauses.join(", ")} WHERE id = $${params.length}`,
+            params
+          );
+        }
       }
 
-      if (logRow?.lead_id) {
-        await supabaseAdmin
-          .from("leads")
-          .update({
-            status: targetLeadStatus,
-            validation_status: "suppressed",
-            updated_at: nowIso,
-          })
-          .eq("id", logRow.lead_id);
+      // Protección crítica de dominio: en rebote o queja de spam, suprimir y pausar inmediatamente
+      if (type === "email.bounced" || type === "email.complained") {
+        const reason = type === "email.complained" ? "complained" : "bounced";
+        const targetLeadStatus = type === "email.complained" ? "unsubscribed" : "bounced";
 
-        await supabaseAdmin
-          .from("cadence_enrollments")
-          .update({
-            status: "bounced",
-            updated_at: nowIso,
-          })
-          .eq("lead_id", logRow.lead_id)
-          .eq("status", "active");
+        if (recipientEmail) {
+          await client.query(
+            `INSERT INTO suppression_list (email, reason, source_note)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (email) DO UPDATE SET
+               reason = EXCLUDED.reason,
+               source_note = EXCLUDED.source_note`,
+            [recipientEmail, reason, `Resend webhook (${type})`]
+          );
+        }
+
+        if (logRow?.lead_id) {
+          await client.query(
+            `UPDATE leads
+             SET status = $1, validation_status = 'suppressed', updated_at = now()
+             WHERE id = $2`,
+            [targetLeadStatus, logRow.lead_id]
+          );
+
+          await client.query(
+            `UPDATE cadence_enrollments
+             SET status = 'bounced', updated_at = now()
+             WHERE lead_id = $1 AND status = 'active'`,
+            [logRow.lead_id]
+          );
+        }
       }
-    }
+    });
 
     return NextResponse.json({ ok: true, event: type });
   } catch (err: any) {

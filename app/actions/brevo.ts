@@ -1,6 +1,6 @@
 "use server";
 
-import { supabaseAdmin } from "@/lib/supabase";
+import { query } from "@/lib/db";
 import {
   fetchBrevoLists,
   upsertBrevoContact,
@@ -75,36 +75,41 @@ export async function syncLeadsToBrevo(
 
   try {
     // 1. Obtener datos completos de los leads seleccionados
-    const { data: leadsData, error: leadsErr } = await supabaseAdmin
-      .from("leads")
-      .select("*, company:companies(*), source:lead_sources(name)")
-      .in("id", leadIds);
+    const { rows: leadsData } = await query(
+      `SELECT l.*,
+              CASE WHEN c.id IS NOT NULL THEN to_jsonb(c.*) ELSE NULL END AS company,
+              CASE WHEN ls.id IS NOT NULL THEN jsonb_build_object('name', ls.name) ELSE NULL END AS source
+       FROM leads l
+       LEFT JOIN companies c ON c.id = l.company_id
+       LEFT JOIN lead_sources ls ON ls.id = l.source_id
+       WHERE l.id = ANY($1::uuid[])`,
+      [leadIds]
+    );
 
-    if (leadsErr || !leadsData) {
+    if (!leadsData.length) {
       return {
         success: false,
         syncedCount: 0,
         skippedCount: 0,
         failedCount: 0,
-        errors: [leadsErr?.message || "No se pudieron obtener los leads seleccionados."],
+        errors: ["No se pudieron obtener los leads seleccionados."],
       };
     }
 
     // 2. Cruzar contra suppression_list (doble seguridad)
     const emails = leadsData.map((l: any) => l.email.toLowerCase().trim());
-    const { data: suppressedRows } = await supabaseAdmin
-      .from("suppression_list")
-      .select("email")
-      .in("email", emails);
+    const { rows: suppressedRows } = await query<{ email: string }>(
+      "SELECT email FROM suppression_list WHERE email = ANY($1::text[])",
+      [emails]
+    );
     const suppressedSet = new Set(
-      (suppressedRows || []).map((r: any) => r.email.toLowerCase().trim())
+      suppressedRows.map((r) => r.email.toLowerCase().trim())
     );
 
     let syncedCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
     const errors: string[] = [];
-    const nowIso = new Date().toISOString();
 
     for (const lead of leadsData as any[]) {
       const email = lead.email.toLowerCase().trim();
@@ -134,15 +139,15 @@ export async function syncLeadsToBrevo(
 
       if (brevoRes.ok) {
         syncedCount++;
-        await supabaseAdmin
-          .from("leads")
-          .update({
-            status: "added_to_master",
-            brevo_contact_id: brevoRes.contactId || "synced",
-            brevo_synced_at: nowIso,
-            updated_at: nowIso,
-          })
-          .eq("id", lead.id);
+        await query(
+          `UPDATE leads
+           SET status = 'added_to_master',
+               brevo_contact_id = $1,
+               brevo_synced_at = now(),
+               updated_at = now()
+           WHERE id = $2`,
+          [brevoRes.contactId || "synced", lead.id]
+        );
       } else {
         failedCount++;
         if (errors.length < 5) {

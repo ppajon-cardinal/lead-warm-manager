@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase";
+import { withTransaction } from "@/lib/db";
 import { verifyUnsubscribeToken } from "@/lib/template-engine";
 
 export const dynamic = "force-dynamic";
@@ -14,44 +14,39 @@ async function processUnsubscribe(token: string | null) {
     return { ok: false, message: "El enlace de baja expiró o no es válido." };
   }
 
-  const nowIso = new Date().toISOString();
-
-  await supabaseAdmin
-    .from("suppression_list")
-    .upsert(
-      [
-        {
-          email: verified.email,
-          reason: "unsubscribed",
-          source_note: "Baja voluntaria vía enlace en email",
-        },
-      ],
-      { onConflict: "email" }
+  await withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO suppression_list (email, reason, source_note)
+       VALUES ($1, 'unsubscribed', 'Baja voluntaria vía enlace en email')
+       ON CONFLICT (email) DO UPDATE SET
+         reason = EXCLUDED.reason,
+         source_note = EXCLUDED.source_note`,
+      [verified.email]
     );
 
-  await supabaseAdmin
-    .from("leads")
-    .update({
-      status: "unsubscribed",
-      validation_status: "suppressed",
-      unsubscribed_at: nowIso,
-      updated_at: nowIso,
-    })
-    .eq("id", verified.leadId);
+    await client.query(
+      `UPDATE leads
+       SET status = 'unsubscribed',
+           validation_status = 'suppressed',
+           unsubscribed_at = now(),
+           updated_at = now()
+       WHERE id = $1`,
+      [verified.leadId]
+    );
 
-  await supabaseAdmin
-    .from("cadence_enrollments")
-    .update({
-      status: "paused",
-      updated_at: nowIso,
-    })
-    .eq("lead_id", verified.leadId)
-    .eq("status", "active");
+    await client.query(
+      `UPDATE cadence_enrollments
+       SET status = 'paused', updated_at = now()
+       WHERE lead_id = $1 AND status = 'active'`,
+      [verified.leadId]
+    );
+  });
 
   return {
     ok: true,
     email: verified.email,
-    message: "Tu correo fue dado de baja correctamente. No recibirás más mensajes de nuestra parte.",
+    message:
+      "Tu correo fue dado de baja correctamente. No recibirás más mensajes de nuestra parte.",
   };
 }
 

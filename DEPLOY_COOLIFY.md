@@ -1,6 +1,7 @@
-# Guía de Deploy en Coolify + Supabase
+# Guía de Deploy en Coolify + PostgreSQL
 
 Esta guía deja **Lead Warm Manager** corriendo en producción en tu servidor **Coolify** con:
+- Base de datos **PostgreSQL** dedicada con **auto-migración** al arrancar (`db/migrations/`).
 - Envíos por tandas controladas (≤ 30 emails/día) y delays aleatorios.
 - Tracking de entregas, aperturas, clics y rebotes con **circuit breaker** automático (3%).
 - Detección automática de respuestas entrantes (pausa secuencia + reenvía a tu casilla real).
@@ -8,12 +9,15 @@ Esta guía deja **Lead Warm Manager** corriendo en producción en tu servidor **
 
 ---
 
-## 1. Base de Datos en Supabase (Migraciones en orden)
+## 1. Base de Datos PostgreSQL en Coolify
 
-En el **SQL Editor** de tu instancia Supabase (en Coolify o Cloud), ejecutá estos 3 archivos en orden exacto:
-1. `supabase/migrations/001_initial_schema.sql`
-2. `supabase/migrations/002_multisource_depuration_roi.sql`
-3. `supabase/migrations/003_outreach_tracking_and_replies.sql`
+1. En Coolify → **New Resource** → **Database** → **PostgreSQL** (recomendado PostgreSQL 16).
+2. Copiá la URL de conexión interna (o externa si corre en otro proyecto) con formato:
+   `postgresql://usuario:password@host:5432/nombre_bd`
+3. **No hace falta correr SQL manualmente**: al recibir la primera consulta, la aplicación ejecuta automáticamente las migraciones en orden desde `db/migrations/`:
+   - `001_initial_schema.sql`
+   - `002_multisource_depuration_roi.sql`
+   - `003_outreach_tracking_and_replies.sql`
 
 ---
 
@@ -22,13 +26,12 @@ En el **SQL Editor** de tu instancia Supabase (en Coolify o Cloud), ejecutá est
 1. En Coolify → **New Resource** → **Private/Public Git Repository** → `https://github.com/ppajon-cardinal/lead-warm-manager.git` (rama `main`).
 2. **Build Pack:** `Dockerfile` (detectará automáticamente el `Dockerfile` de la raíz).
 3. **Port:** `3000`.
-4. **Environment Variables** (cargar todas como Runtime; las `NEXT_PUBLIC_*` también como Build Variable):
+4. **Environment Variables** (cargar todas como Runtime; `NEXT_PUBLIC_APP_URL` también como Build Variable):
 
 ```env
 NEXT_PUBLIC_APP_URL=https://warm.tu-dominio.com
-NEXT_PUBLIC_SUPABASE_URL=https://supabase.tu-dominio.com
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
-SUPABASE_SERVICE_ROLE_KEY=eyJ...
+DATABASE_URL=postgresql://postgres:tu-password@tu-servicio-postgres:5432/lead_manager
+# DATABASE_SSL=true  # Descomentar solo si tu Postgres externo requiere SSL
 
 # Resend (usar DOMINIO SECUNDARIO de calentamiento, nunca el corporativo principal)
 RESEND_API_KEY=re_...
