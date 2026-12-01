@@ -32,7 +32,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Ban,
+  Send,
+  Loader2,
 } from "lucide-react";
+import { getBrevoStatusAndLists, syncLeadsToBrevo } from "@/app/actions/brevo";
+import { type BrevoList } from "@/lib/brevo";
 
 interface KanbanBoardProps {
   leads: Lead[];
@@ -135,6 +139,7 @@ export function KanbanBoard({
   onBulkStatusChange,
   onBulkDelete,
   onBulkSuppress,
+  onRefresh,
 }: KanbanBoardProps) {
   // Filtros Elásticos
   const [searchTerm, setSearchTerm] = useState("");
@@ -154,6 +159,14 @@ export function KanbanBoard({
   const [isBulkEnrollOpen, setIsBulkEnrollOpen] = useState(false);
   const [bulkCadenceId, setBulkCadenceId] = useState<string>("");
   const [isBulkBusy, setIsBulkBusy] = useState(false);
+
+  // Modal de envío a Brevo (Base Maestra)
+  const [brevoTargetIds, setBrevoTargetIds] = useState<string[] | null>(null);
+  const [brevoLists, setBrevoLists] = useState<BrevoList[]>([]);
+  const [selectedBrevoListId, setSelectedBrevoListId] = useState<number | "">("");
+  const [brevoLoadingLists, setBrevoLoadingLists] = useState(false);
+  const [brevoError, setBrevoError] = useState<string | null>(null);
+  const [brevoSyncing, setBrevoSyncing] = useState(false);
 
   const [draggedOverCol, setDraggedOverCol] = useState<LeadStatus | null>(null);
   const [enrollModalLead, setEnrollModalLead] = useState<Lead | null>(null);
@@ -335,6 +348,49 @@ export function KanbanBoard({
       setSelectedIds(new Set());
     } finally {
       setIsBulkBusy(false);
+    }
+  };
+
+  const openBrevoModal = async (ids: string[]) => {
+    setBrevoTargetIds(ids);
+    setBrevoError(null);
+    setBrevoLoadingLists(true);
+    try {
+      const res = await getBrevoStatusAndLists();
+      if (!res.configured || res.error) {
+        setBrevoError(res.error || "Brevo no está configurado.");
+        setBrevoLists([]);
+      } else {
+        setBrevoLists(res.lists);
+        const preferred =
+          res.defaultListId && res.lists.some((l) => l.id === res.defaultListId)
+            ? res.defaultListId
+            : res.lists[0]?.id ?? "";
+        setSelectedBrevoListId(preferred);
+      }
+    } finally {
+      setBrevoLoadingLists(false);
+    }
+  };
+
+  const handleBrevoSyncConfirm = async () => {
+    if (!brevoTargetIds?.length || !selectedBrevoListId) return;
+    setBrevoSyncing(true);
+    setBrevoError(null);
+    try {
+      const res = await syncLeadsToBrevo(brevoTargetIds, Number(selectedBrevoListId));
+      if (res.success) {
+        alert(
+          `Brevo sincronizado: ${res.syncedCount} subidos a Base Maestra, ${res.skippedCount} omitidos por seguridad (rebotes/bajas/MX inválido)${res.failedCount > 0 ? `, ${res.failedCount} fallos` : ""}.`
+        );
+        setBrevoTargetIds(null);
+        setSelectedIds(new Set());
+        onRefresh();
+      } else {
+        setBrevoError(res.errors.join(" | ") || "No se pudo sincronizar con Brevo.");
+      }
+    } finally {
+      setBrevoSyncing(false);
     }
   };
 
@@ -600,6 +656,16 @@ export function KanbanBoard({
 
             <button
               disabled={isBulkBusy}
+              onClick={() => openBrevoModal(Array.from(selectedIds))}
+              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              title="Subir contactos pulidos a tu lista maestra en Brevo"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>Subir a Brevo</span>
+            </button>
+
+            <button
+              disabled={isBulkBusy}
               onClick={() => handleBulkSuppressAction("manual_block")}
               className="flex items-center gap-1 bg-rose-600 hover:bg-rose-700 text-white font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
               title="Agregar a lista de supresión para no volver a contactar"
@@ -845,6 +911,22 @@ export function KanbanBoard({
                         </td>
                         <td className="px-3 py-2 text-right">
                           <div className="flex items-center justify-end gap-1">
+                            {lead.brevo_synced_at ? (
+                              <span
+                                className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded"
+                                title={`Sincronizado con Brevo el ${new Date(lead.brevo_synced_at).toLocaleDateString()}`}
+                              >
+                                Brevo ✓
+                              </span>
+                            ) : (
+                              <button
+                                onClick={() => openBrevoModal([lead.id])}
+                                className="text-slate-400 hover:text-emerald-600 p-1 cursor-pointer"
+                                title="Subir a Base Maestra (Brevo)"
+                              >
+                                <Send className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                             <button
                               onClick={() => onEdit(lead)}
                               className="text-slate-400 hover:text-indigo-600 p-1 cursor-pointer"
@@ -1010,6 +1092,76 @@ export function KanbanBoard({
                 className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer disabled:opacity-50"
               >
                 {isBulkBusy ? "Inscribiendo..." : `Inscribir ${selectedIds.size} contactos`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Subir Contactos Pulidos a Brevo (Base Maestra) */}
+      {brevoTargetIds && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Send className="h-4 w-4 text-emerald-600" />
+                Subir a Base Maestra en Brevo ({brevoTargetIds.length})
+              </h3>
+              <button
+                onClick={() => setBrevoTargetIds(null)}
+                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600">
+              Solo se enviarán contactos limpios (se bloquean automáticamente rebotes, bajas, MX inválidos y blacklist) y se marcarán como <strong>En Base Maestra</strong>.
+            </p>
+
+            {brevoLoadingLists ? (
+              <div className="flex items-center gap-2 py-4 text-xs text-slate-500">
+                <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
+                <span>Cargando listas desde tu cuenta de Brevo...</span>
+              </div>
+            ) : brevoError ? (
+              <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800">
+                {brevoError}
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Lista destino en Brevo:
+                </label>
+                <select
+                  value={selectedBrevoListId}
+                  onChange={(e) => setSelectedBrevoListId(Number(e.target.value))}
+                  className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                >
+                  {brevoLists.map((list) => (
+                    <option key={list.id} value={list.id}>
+                      #{list.id} — {list.name} ({list.uniqueSubscribers} contactos)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                onClick={() => setBrevoTargetIds(null)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={brevoSyncing || brevoLoadingLists || !selectedBrevoListId || Boolean(brevoError)}
+                onClick={handleBrevoSyncConfirm}
+                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {brevoSyncing ? "Sincronizando..." : `Subir a Brevo`}
               </button>
             </div>
           </div>

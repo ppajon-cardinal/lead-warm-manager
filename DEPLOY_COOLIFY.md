@@ -1,0 +1,112 @@
+# Guía de Deploy en Coolify + Supabase
+
+Esta guía deja **Lead Warm Manager** corriendo en producción en tu servidor **Coolify** con:
+- Envíos por tandas controladas (≤ 30 emails/día) y delays aleatorios.
+- Tracking de entregas, aperturas, clics y rebotes con **circuit breaker** automático (3%).
+- Detección automática de respuestas entrantes (pausa secuencia + reenvía a tu casilla real).
+- Subida de contactos ya pulidos a **Brevo**.
+
+---
+
+## 1. Base de Datos en Supabase (Migraciones en orden)
+
+En el **SQL Editor** de tu instancia Supabase (en Coolify o Cloud), ejecutá estos 3 archivos en orden exacto:
+1. `supabase/migrations/001_initial_schema.sql`
+2. `supabase/migrations/002_multisource_depuration_roi.sql`
+3. `supabase/migrations/003_outreach_tracking_and_replies.sql`
+
+---
+
+## 2. Despliegue de la App en Coolify
+
+1. En Coolify → **New Resource** → **Private/Public Git Repository** → `https://github.com/ppajon-cardinal/lead-warm-manager.git` (rama `main`).
+2. **Build Pack:** `Dockerfile` (detectará automáticamente el `Dockerfile` de la raíz).
+3. **Port:** `3000`.
+4. **Environment Variables** (cargar todas como Runtime; las `NEXT_PUBLIC_*` también como Build Variable):
+
+```env
+NEXT_PUBLIC_APP_URL=https://warm.tu-dominio.com
+NEXT_PUBLIC_SUPABASE_URL=https://supabase.tu-dominio.com
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJ...
+SUPABASE_SERVICE_ROLE_KEY=eyJ...
+
+# Resend (usar DOMINIO SECUNDARIO de calentamiento, nunca el corporativo principal)
+RESEND_API_KEY=re_...
+RESEND_FROM_EMAIL="Santiago de Latincoming <santiago@tu-dominio-secundario.com>"
+RESEND_REPLY_TO="santiago@tu-dominio-secundario.com"
+RESEND_WEBHOOK_SECRET=whsec_...
+
+# Secretos internos (generar cadenas aleatorias largas)
+CRON_SECRET=tu-secreto-cron-largo
+INBOUND_WEBHOOK_SECRET=tu-secreto-respuestas-largo
+UNSUBSCRIBE_SECRET=tu-secreto-bajas-largo
+
+# Warmup conservador (≤ 30 emails/día)
+MAX_DAILY_EMAILS=30
+MIN_SECONDS_BETWEEN_EMAILS=45
+MAX_SECONDS_BETWEEN_EMAILS=120
+
+# Brevo (SOLO para subir contactos ya pulidos/calentados a tu Base Maestra)
+BREVO_API_KEY=xkeysib-...
+BREVO_DEFAULT_LIST_ID=2
+```
+
+---
+
+## 3. Scheduled Task (Cron) en Coolify para Envíos por Tandas
+
+Dentro del recurso en Coolify → pestaña **Scheduled Tasks** → **Add Scheduled Task**:
+
+- **Name:** `Process Outreach Cadences`
+- **Frequency:** `0 9-14 * * 1-5` *(Lunes a Viernes, 1 tanda por hora de 9 a 14 → 6 tandas × 5 emails = máx. 30/día)*
+- **Command:**
+```sh
+wget -qO- --header="Authorization: Bearer $CRON_SECRET" "http://127.0.0.1:3000/api/cron/process-cadences?batchSize=5"
+```
+*(Para probar sin enviar emails reales, agregá `&dryRun=true` al final de la URL).*
+
+---
+
+## 4. Webhook de Resend (Entregas, Aperturas, Clics y Rebotes)
+
+En tu panel de **Resend** → **Webhooks** → **Add Webhook**:
+- **Endpoint URL:** `https://warm.tu-dominio.com/api/webhooks/resend`
+- **Events:** marcar `email.delivered`, `email.opened`, `email.clicked`, `email.bounced`, `email.complained`.
+- Copiar el **Signing Secret** (`whsec_...`) y pegarlo en `RESEND_WEBHOOK_SECRET` en Coolify.
+
+---
+
+## 5. Detección Automática de Respuestas (Cloudflare Email Routing — Gratis)
+
+Para que cuando alguien conteste a `santiago@tu-dominio-secundario.com`:
+1. El correo **te llegue a tu casilla real** para responder 1 a 1.
+2. Nuestra app **detecte la respuesta al instante, pause la secuencia y la muestre en "Métricas & ROI"**.
+
+En **Cloudflare** (donde gestionás el DNS del dominio secundario) → **Email Routing** → **Email Workers** → crear un worker con este código y asignarlo a `santiago@tu-dominio-secundario.com`:
+
+```js
+export default {
+  async email(message, env, ctx) {
+    // 1. Reenviar el correo intacto a tu bandeja real para responder 1 a 1
+    await message.forward("tu-casilla-real@latincoming.com");
+
+    // 2. Leer un extracto del texto y avisar a Lead Warm Manager
+    const rawText = await new Response(message.raw).text();
+    const snippet = rawText.slice(0, 3000);
+
+    await fetch("https://warm.tu-dominio.com/api/webhooks/inbound-reply", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer TU_INBOUND_WEBHOOK_SECRET",
+      },
+      body: JSON.stringify({
+        from: message.from,
+        subject: message.headers.get("subject") || "",
+        text: snippet,
+        provider: "cloudflare_email_worker",
+      }),
+    });
+  },
+};
+```
