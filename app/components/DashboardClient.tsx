@@ -9,6 +9,7 @@ import { CadencesView } from "@/app/components/CadencesView";
 import { AnalyticsView } from "@/app/components/AnalyticsView";
 import { AccessControlView } from "@/app/components/AccessControlView";
 import { LeadModal } from "@/app/components/LeadModal";
+import { VersionWatcher } from "@/app/components/VersionWatcher";
 import { type AuthUser } from "@/lib/session";
 import {
   getLeads,
@@ -50,9 +51,10 @@ import {
 
 interface DashboardClientProps {
   initialUser: AuthUser;
+  initialBuildId: string;
 }
 
-export function DashboardClient({ initialUser }: DashboardClientProps) {
+export function DashboardClient({ initialUser, initialBuildId }: DashboardClientProps) {
   const [activeTab, setActiveTab] = useState<NavTab>("kanban");
   const [currentUser] = useState<AuthUser>(initialUser);
 
@@ -390,6 +392,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
           onSave={handleSaveLead}
         />
       </main>
+      <VersionWatcher initialVersion={initialBuildId} />
     </div>
   );
 }
