@@ -722,7 +722,10 @@ export function CadencesView({
                 </div>
                 {previewStep.subject && (
                   <h4 className="text-sm font-bold text-slate-900 mt-1">
-                    Asunto: {previewStep.subject}
+                    Asunto:{" "}
+                    {previewStep.subject
+                      .replace(/\{\{first_name\}\}/g, "Sophie")
+                      .replace(/\{\{company_name\}\}/g, "Paris South America Tours")}
                   </h4>
                 )}
               </div>
@@ -738,10 +741,14 @@ export function CadencesView({
               <div
                 className="bg-white p-6 rounded-lg border border-slate-200 shadow-2xs text-xs text-slate-800 leading-relaxed font-sans"
                 dangerouslySetInnerHTML={{
-                  __html: previewStep.body
-                    .replace(/\{\{first_name\}\}/g, '<strong style="color: #4f46e5;">Sophie</strong>')
-                    .replace(/\{\{company_name\}\}/g, '<strong style="color: #4f46e5;">Paris South America Tours</strong>')
-                    .replace(/\{\{resource_url\}\}/g, '<a href="#" style="color: #4f46e5; text-decoration: underline;">https://latincoming.com/resources/patagonia-10d.pdf</a>'),
+                  __html: (() => {
+                    const replaced = previewStep.body
+                      .replace(/\{\{first_name\}\}/g, '<strong style="color: #4f46e5;">Sophie</strong>')
+                      .replace(/\{\{company_name\}\}/g, '<strong style="color: #4f46e5;">Paris South America Tours</strong>')
+                      .replace(/\{\{resource_url\}\}/g, '<a href="#" style="color: #4f46e5; text-decoration: underline;">https://tripssouthamerica.com/resources/patagonia-10d.pdf</a>');
+                    const isPlain = !/<(p|div|br|h1|h2|h3|table|ul|ol)\b/i.test(previewStep.body);
+                    return isPlain ? replaced.replace(/\n/g, "<br />") : replaced;
+                  })(),
                 }}
               />
             </div>
