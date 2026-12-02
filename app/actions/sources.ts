@@ -21,12 +21,16 @@ export async function createLeadSource(input: {
   name: string;
   description?: string;
   annual_cost_usd?: number;
+  use_custom_schedule?: boolean;
+  active_days?: number[];
+  send_window_start?: string;
+  send_window_end?: string;
 }): Promise<{ success: boolean; data?: LeadSource; error?: string }> {
   try {
     await requireAuth(["admin", "operator"]);
     const name = input.name?.trim();
     if (!name) {
-      return { success: false, error: "El nombre de la fuente es obligatorio." };
+      return { success: false, error: "El nombre de la base / fuente es obligatorio." };
     }
 
     const slug = name
@@ -36,16 +40,81 @@ export async function createLeadSource(input: {
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "");
 
+    const activeDays =
+      Array.isArray(input.active_days) && input.active_days.length > 0
+        ? input.active_days.filter((d) => d >= 1 && d <= 7)
+        : [1, 2, 3, 4, 5];
+
     const { rows } = await query<LeadSource>(
-      `INSERT INTO lead_sources (slug, name, description, annual_cost_usd)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO lead_sources (
+         slug, name, description, annual_cost_usd,
+         use_custom_schedule, active_days, send_window_start, send_window_end
+       )
+       VALUES ($1, $2, $3, $4, $5, $6::int[], $7, $8)
        RETURNING *`,
-      [slug, name, input.description?.trim() || null, Number(input.annual_cost_usd) || 0]
+      [
+        slug,
+        name,
+        input.description?.trim() || null,
+        Number(input.annual_cost_usd) || 0,
+        Boolean(input.use_custom_schedule),
+        activeDays,
+        input.send_window_start || "09:00",
+        input.send_window_end || "18:00",
+      ]
     );
 
     return { success: true, data: rows[0] };
   } catch (err: any) {
+    if (err?.code === "23505") {
+      return { success: false, error: "Ya existe una base o fuente con ese nombre." };
+    }
     return { success: false, error: err?.message || "Error al crear la fuente." };
+  }
+}
+
+export async function updateLeadSourceSchedule(
+  sourceId: string,
+  input: {
+    use_custom_schedule?: boolean;
+    active_days?: number[];
+    send_window_start?: string;
+    send_window_end?: string;
+    is_sending_paused?: boolean;
+    annual_cost_usd?: number;
+  }
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    await requireAuth(["admin", "operator"]);
+    const safeDays =
+      input.active_days !== undefined
+        ? input.active_days.filter((d) => d >= 1 && d <= 7)
+        : undefined;
+
+    await query(
+      `UPDATE lead_sources
+       SET use_custom_schedule = COALESCE($1, use_custom_schedule),
+           active_days = COALESCE($2::int[], active_days),
+           send_window_start = COALESCE($3, send_window_start),
+           send_window_end = COALESCE($4, send_window_end),
+           is_sending_paused = COALESCE($5, is_sending_paused),
+           annual_cost_usd = COALESCE($6, annual_cost_usd),
+           updated_at = now()
+       WHERE id = $7`,
+      [
+        input.use_custom_schedule ?? null,
+        safeDays ?? null,
+        input.send_window_start ?? null,
+        input.send_window_end ?? null,
+        input.is_sending_paused ?? null,
+        input.annual_cost_usd !== undefined ? Number(input.annual_cost_usd) || 0 : null,
+        sourceId,
+      ]
+    );
+
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error al guardar horario de la base." };
   }
 }
 

@@ -356,7 +356,13 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
               />
             )}
 
-            {activeTab === "analytics" && <AnalyticsView />}
+            {activeTab === "analytics" && (
+              <AnalyticsView
+                onSourcesUpdated={() => {
+                  getLeadSources().then(setSources);
+                }}
+              />
+            )}
 
             {activeTab === "access" && currentUser?.role === "admin" && (
               <AccessControlView currentUser={currentUser} />

@@ -2,6 +2,8 @@
 
 import { query } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
+import { runOutreachBatch } from "@/lib/cadence-runner";
+import { type LeadSource } from "@/types/database";
 
 export interface DeliverabilityMetrics {
   totalSent: number;
@@ -57,11 +59,23 @@ export interface WarmupSettingsSummary {
   max_delay_seconds: number;
   max_bounce_rate_pct: number;
   is_paused: boolean;
+  active_days: number[];
+  send_window_start: string;
+  send_window_end: string;
+  batch_size: number;
+  min_interval_minutes: number;
+  last_batch_run_at: string | null;
+}
+
+export interface SourceWithStats extends LeadSource {
+  totalLeads: number;
+  inSequenceLeads: number;
 }
 
 export interface AnalyticsDashboardData {
   deliverability: DeliverabilityMetrics;
   sourceRoi: SourceRoiRow[];
+  sources: SourceWithStats[];
   recentReplies: LeadReplyItem[];
   warmup: WarmupSettingsSummary;
 }
@@ -80,6 +94,12 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
     max_delay_seconds: parseInt(process.env.MAX_SECONDS_BETWEEN_EMAILS || "120", 10),
     max_bounce_rate_pct: 3.0,
     is_paused: false,
+    active_days: [1, 2, 3, 4, 5],
+    send_window_start: "09:00",
+    send_window_end: "18:00",
+    batch_size: 5,
+    min_interval_minutes: 55,
+    last_batch_run_at: null,
   };
 
   try {
@@ -94,7 +114,7 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
       }>(
         "SELECT status, delivered_at, opened_at, clicked_at, bounced_at FROM outreach_logs WHERE channel = 'email'"
       ),
-      query("SELECT * FROM lead_sources ORDER BY annual_cost_usd DESC"),
+      query<LeadSource>("SELECT * FROM lead_sources ORDER BY annual_cost_usd DESC, name ASC"),
       query<{ status: string; source_id: string | null; validation_status: string }>(
         "SELECT status, source_id, validation_status FROM leads"
       ),
@@ -115,7 +135,6 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
       query("SELECT * FROM domain_warmup_settings LIMIT 1"),
     ]);
 
-    // 1. Entregabilidad
     const logs = logsRes.rows;
     const totalSent = logs.filter((l) => l.status !== "failed").length;
     const failed = logs.filter((l) => l.status === "failed").length;
@@ -141,11 +160,10 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
       bounceRatePct: pct(bounced, totalSent),
     };
 
-    // 2. ROI por fuente
-    const sources = sourcesRes.rows;
+    const rawSources = sourcesRes.rows;
     const leads = leadsRes.rows;
 
-    const sourceRoi: SourceRoiRow[] = sources.map((src) => {
+    const sourceRoi: SourceRoiRow[] = rawSources.map((src) => {
       const srcLeads = leads.filter((l) => l.source_id === src.id);
       const totalLeads = srcLeads.length;
       const mxValidLeads = srcLeads.filter((l) => l.validation_status === "valid_mx").length;
@@ -181,10 +199,24 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
       };
     });
 
-    // 3. Respuestas recientes
+    const sources: SourceWithStats[] = rawSources.map((src) => {
+      const srcLeads = leads.filter((l) => l.source_id === src.id);
+      return {
+        ...src,
+        use_custom_schedule: Boolean(src.use_custom_schedule),
+        active_days: Array.isArray(src.active_days) && src.active_days.length > 0
+          ? src.active_days
+          : [1, 2, 3, 4, 5],
+        send_window_start: src.send_window_start || "09:00",
+        send_window_end: src.send_window_end || "18:00",
+        is_sending_paused: Boolean(src.is_sending_paused),
+        totalLeads: srcLeads.length,
+        inSequenceLeads: srcLeads.filter((l) => l.status === "in_sequence").length,
+      };
+    });
+
     const recentReplies = repliesRes.rows;
 
-    // 4. Warmup settings
     const w = warmupRes.rows[0];
     const warmup: WarmupSettingsSummary = w
       ? {
@@ -196,12 +228,21 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
           max_delay_seconds: w.max_delay_seconds,
           max_bounce_rate_pct: Number(w.max_bounce_rate_pct ?? 3.0),
           is_paused: Boolean(w.is_paused),
+          active_days: Array.isArray(w.active_days) && w.active_days.length > 0
+            ? w.active_days
+            : [1, 2, 3, 4, 5],
+          send_window_start: w.send_window_start || "09:00",
+          send_window_end: w.send_window_end || "18:00",
+          batch_size: Number(w.batch_size ?? 5),
+          min_interval_minutes: Number(w.min_interval_minutes ?? 55),
+          last_batch_run_at: w.last_batch_run_at || null,
         }
       : defaultWarmup;
 
     return {
       deliverability,
       sourceRoi,
+      sources,
       recentReplies,
       warmup,
     };
@@ -221,6 +262,7 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
         bounceRatePct: 0,
       },
       sourceRoi: [],
+      sources: [],
       recentReplies: [],
       warmup: defaultWarmup,
     };
@@ -230,6 +272,14 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
 export async function updateWarmupControls(params: {
   dailyLimit?: number;
   isPaused?: boolean;
+  activeDays?: number[];
+  sendWindowStart?: string;
+  sendWindowEnd?: string;
+  batchSize?: number;
+  minIntervalMinutes?: number;
+  minDelaySeconds?: number;
+  maxDelaySeconds?: number;
+  maxBounceRatePct?: number;
 }): Promise<{ success: boolean; error?: string }> {
   try {
     await requireAuth(["admin", "operator"]);
@@ -243,27 +293,103 @@ export async function updateWarmupControls(params: {
       params.dailyLimit !== undefined
         ? Math.min(30, Math.max(1, Math.round(params.dailyLimit)))
         : undefined;
+    const safeBatchSize =
+      params.batchSize !== undefined
+        ? Math.min(15, Math.max(1, Math.round(params.batchSize)))
+        : undefined;
+    const safeInterval =
+      params.minIntervalMinutes !== undefined
+        ? Math.min(480, Math.max(5, Math.round(params.minIntervalMinutes)))
+        : undefined;
+    const safeMinDelay =
+      params.minDelaySeconds !== undefined
+        ? Math.min(300, Math.max(10, Math.round(params.minDelaySeconds)))
+        : undefined;
+    const safeMaxDelay =
+      params.maxDelaySeconds !== undefined
+        ? Math.min(600, Math.max(safeMinDelay ?? 15, Math.round(params.maxDelaySeconds)))
+        : undefined;
+    const safeBounce =
+      params.maxBounceRatePct !== undefined
+        ? Math.min(10, Math.max(0.5, Number(params.maxBounceRatePct)))
+        : undefined;
+    const safeDays =
+      params.activeDays !== undefined
+        ? params.activeDays.filter((d) => d >= 1 && d <= 7)
+        : undefined;
 
     if (existing?.id) {
       await query(
         `UPDATE domain_warmup_settings
          SET current_daily_limit = COALESCE($1, current_daily_limit),
              is_paused = COALESCE($2, is_paused),
+             active_days = COALESCE($3::int[], active_days),
+             send_window_start = COALESCE($4, send_window_start),
+             send_window_end = COALESCE($5, send_window_end),
+             batch_size = COALESCE($6, batch_size),
+             min_interval_minutes = COALESCE($7, min_interval_minutes),
+             min_delay_seconds = COALESCE($8, min_delay_seconds),
+             max_delay_seconds = COALESCE($9, max_delay_seconds),
+             max_bounce_rate_pct = COALESCE($10, max_bounce_rate_pct),
              updated_at = now()
-         WHERE id = $3`,
-        [safeLimit ?? null, params.isPaused ?? null, existing.id]
+         WHERE id = $11`,
+        [
+          safeLimit ?? null,
+          params.isPaused ?? null,
+          safeDays ?? null,
+          params.sendWindowStart ?? null,
+          params.sendWindowEnd ?? null,
+          safeBatchSize ?? null,
+          safeInterval ?? null,
+          safeMinDelay ?? null,
+          safeMaxDelay ?? null,
+          safeBounce ?? null,
+          existing.id,
+        ]
       );
     } else {
       await query(
-        `INSERT INTO domain_warmup_settings
-           (sender_email, current_daily_limit, target_daily_limit, is_paused)
-         VALUES ($1, $2, 30, $3)`,
-        [senderEmail, safeLimit ?? 15, params.isPaused ?? false]
+        `INSERT INTO domain_warmup_settings (
+           sender_email, current_daily_limit, target_daily_limit, is_paused,
+           active_days, send_window_start, send_window_end, batch_size,
+           min_interval_minutes, min_delay_seconds, max_delay_seconds, max_bounce_rate_pct
+         )
+         VALUES ($1, $2, 30, $3, $4::int[], $5, $6, $7, $8, $9, $10, $11)`,
+        [
+          senderEmail,
+          safeLimit ?? 15,
+          params.isPaused ?? false,
+          safeDays && safeDays.length > 0 ? safeDays : [1, 2, 3, 4, 5],
+          params.sendWindowStart || "09:00",
+          params.sendWindowEnd || "18:00",
+          safeBatchSize ?? 5,
+          safeInterval ?? 55,
+          safeMinDelay ?? 45,
+          safeMaxDelay ?? 120,
+          safeBounce ?? 3.0,
+        ]
       );
     }
 
     return { success: true };
   } catch (err: any) {
     return { success: false, error: err?.message || "Error al actualizar warmup." };
+  }
+}
+
+export async function triggerOutreachBatchAction(options: {
+  dryRun?: boolean;
+  force?: boolean;
+}): Promise<{ success: boolean; summary?: any; error?: string }> {
+  try {
+    await requireAuth(["admin", "operator"]);
+    const summary = await runOutreachBatch({
+      dryRun: Boolean(options.dryRun),
+      skipDelay: Boolean(options.dryRun),
+      force: Boolean(options.force),
+    });
+    return { success: true, summary };
+  } catch (err: any) {
+    return { success: false, error: err?.message || "Error al ejecutar tanda." };
   }
 }

@@ -19,6 +19,7 @@ Esta guía deja **Lead Warm Manager** corriendo en producción en tu servidor **
    - `002_multisource_depuration_roi.sql`
    - `003_outreach_tracking_and_replies.sql`
    - `004_auth_and_access_control.sql`
+   - `005_sending_schedules_per_base.sql`
 
 ---
 
@@ -67,11 +68,11 @@ BREVO_DEFAULT_LIST_ID=2
 Dentro del recurso en Coolify → pestaña **Scheduled Tasks** → **Add Scheduled Task**:
 
 - **Name:** `Process Outreach Cadences`
-- **Frequency:** `0 9-14 * * 1-5` *(Lunes a Viernes, 1 tanda por hora de 9 a 14 → 6 tandas × 5 emails = máx. 30/día)*
-- **Timeout:** `600` segundos *(cada tanda de 5 emails con delays aleatorios de 45–120s puede tardar hasta ~8 minutos)*
+- **Frequency:** `*/30 * * * *` *(Latido cada 30 min; los días, ventanas horarias en hora Argentina por base, intervalos y tamaños de tanda se configuran directo desde **Métricas & ROI → Agenda de Envíos & Bases (ART)** en la app)*
+- **Timeout:** `600` segundos *(cada tanda con delays aleatorios de 45–120s puede tardar hasta ~8 minutos)*
 - **Command:**
 ```sh
-wget -qO- --header="Authorization: Bearer $CRON_SECRET" "http://127.0.0.1:3000/api/cron/process-cadences?batchSize=5"
+wget -qO- --header="Authorization: Bearer $CRON_SECRET" "http://127.0.0.1:3000/api/cron/process-cadences"
 ```
 *(Para probar sin enviar emails reales, agregá `&dryRun=true` al final de la URL).*
 

@@ -6,6 +6,7 @@ import {
   updateWarmupControls,
   type AnalyticsDashboardData,
 } from "@/app/actions/analytics";
+import { SendingSchedulePanel } from "@/app/components/SendingSchedulePanel";
 import {
   BarChart3,
   ShieldCheck,
@@ -20,9 +21,15 @@ import {
   Play,
   Loader2,
   RefreshCw,
+  Clock,
 } from "lucide-react";
 
-export function AnalyticsView() {
+interface AnalyticsViewProps {
+  onSourcesUpdated?: () => void;
+}
+
+export function AnalyticsView({ onSourcesUpdated }: AnalyticsViewProps) {
+  const [subTab, setSubTab] = useState<"metrics" | "schedule">("metrics");
   const [data, setData] = useState<AnalyticsDashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdatingWarmup, setIsUpdatingWarmup] = useState(false);
@@ -67,13 +74,48 @@ export function AnalyticsView() {
     );
   }
 
-  const { deliverability, sourceRoi, recentReplies, warmup } = data;
+  const { deliverability, sourceRoi, sources, recentReplies, warmup } = data;
   const bounceDanger = deliverability.bounceRatePct >= warmup.max_bounce_rate_pct;
   const bounceWarn =
     !bounceDanger && deliverability.bounceRatePct >= warmup.max_bounce_rate_pct * 0.65;
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pb-6 pr-1">
+      {/* Sub-navegación interna */}
+      <div className="flex items-center gap-1.5 bg-white border border-slate-200 p-1 rounded-xl w-fit shadow-2xs">
+        <button
+          onClick={() => setSubTab("metrics")}
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+            subTab === "metrics"
+              ? "bg-indigo-600 text-white"
+              : "text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          <BarChart3 className="h-3.5 w-3.5" />
+          <span>Entregabilidad & ROI</span>
+        </button>
+        <button
+          onClick={() => setSubTab("schedule")}
+          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+            subTab === "schedule"
+              ? "bg-indigo-600 text-white"
+              : "text-slate-600 hover:bg-slate-50"
+          }`}
+        >
+          <Clock className="h-3.5 w-3.5" />
+          <span>Agenda de Envíos & Bases (ART)</span>
+        </button>
+      </div>
+
+      {subTab === "schedule" ? (
+        <SendingSchedulePanel
+          warmup={warmup}
+          sources={sources}
+          onRefresh={load}
+          onSourcesUpdated={onSourcesUpdated}
+        />
+      ) : (
+        <>
       {/* Header + Control de Warmup */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -333,6 +375,8 @@ export function AnalyticsView() {
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

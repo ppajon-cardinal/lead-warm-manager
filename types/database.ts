@@ -62,6 +62,11 @@ export interface LeadSource {
   name: string;
   description: string | null;
   annual_cost_usd: number;
+  use_custom_schedule?: boolean;
+  active_days?: number[];
+  send_window_start?: string;
+  send_window_end?: string;
+  is_sending_paused?: boolean;
   created_at: string;
   updated_at: string;
 }
