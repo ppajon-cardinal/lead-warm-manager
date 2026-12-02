@@ -110,6 +110,30 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
     loadData();
   }, [loadData]);
 
+  const refreshSilently = useCallback(async () => {
+    try {
+      const [leadsData, cadData, srcData, statsData] = await Promise.all([
+        getLeads(),
+        getCadences(),
+        getLeadSources(),
+        getDashboardStats(),
+      ]);
+      setLeads(leadsData);
+      setCadences(cadData);
+      setSources(srcData);
+      setStats(statsData);
+    } catch {
+      // Ignorar errores transitorios en refresco en segundo plano
+    }
+  }, []);
+
+  const handleTabChange = (nextTab: NavTab) => {
+    setActiveTab(nextTab);
+    if (nextTab === "kanban") {
+      refreshSilently();
+    }
+  };
+
   const handleStatusChange = async (leadId: string, newStatus: LeadStatus) => {
     setLeads((prev) =>
       prev.map((l) => (l.id === leadId ? { ...l, status: newStatus } : l))
@@ -230,7 +254,7 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
     <div className="h-screen max-h-screen bg-slate-50 flex flex-col overflow-hidden">
       <Navbar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleTabChange}
         quota={stats?.quota}
         currentUser={currentUser}
         onLogout={handleLogout}
@@ -370,11 +394,7 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
             )}
 
             {activeTab === "analytics" && (
-              <AnalyticsView
-                onSourcesUpdated={() => {
-                  getLeadSources().then(setSources);
-                }}
-              />
+              <AnalyticsView onSourcesUpdated={refreshSilently} />
             )}
 
             {activeTab === "access" && currentUser?.role === "admin" && (

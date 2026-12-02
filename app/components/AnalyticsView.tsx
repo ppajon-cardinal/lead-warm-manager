@@ -84,6 +84,9 @@ export function AnalyticsView({ onSourcesUpdated }: AnalyticsViewProps) {
         );
       }
       await load();
+      if (res.ok && (res.humanReplies > 0 || res.oooReplies > 0 || res.bounces > 0)) {
+        onSourcesUpdated?.();
+      }
     } finally {
       setIsSyncingImap(false);
     }
