@@ -21,6 +21,7 @@ Esta guía deja **Lead Warm Manager** corriendo en producción en tu servidor **
    - `004_auth_and_access_control.sql`
    - `005_sending_schedules_per_base.sql`
    - `006_deliverability_plain_text_mode.sql`
+   - `007_imap_sync_and_ooo.sql`
 
 ---
 
@@ -60,6 +61,12 @@ MAX_SECONDS_BETWEEN_EMAILS=120
 # Brevo (SOLO para subir contactos ya pulidos/calentados a tu Base Maestra)
 BREVO_API_KEY=xkeysib-...
 BREVO_DEFAULT_LIST_ID=2
+
+# Lectura IMAP de respuestas en Hostinger (opcional recomendado, sin marcar como leídos)
+IMAP_HOST=imap.hostinger.com
+IMAP_PORT=993
+IMAP_USER=vbravo@tripssouthamerica.com
+IMAP_PASSWORD=tu-password-de-casilla-hostinger
 ```
 
 ---

@@ -3,6 +3,7 @@
 import { query } from "@/lib/db";
 import { requireAuth } from "@/lib/auth";
 import { runOutreachBatch } from "@/lib/cadence-runner";
+import { getImapConfig, syncHostingerInbox, type ImapSyncSummary } from "@/lib/imap-sync";
 import { type LeadSource } from "@/types/database";
 
 export interface DeliverabilityMetrics {
@@ -41,6 +42,7 @@ export interface LeadReplyItem {
   from_email: string;
   subject: string | null;
   body_text: string | null;
+  reply_type?: "human" | "ooo" | "bounce";
   received_at: string;
   lead?: {
     first_name: string;
@@ -48,6 +50,17 @@ export interface LeadReplyItem {
     status: string;
     company?: { name: string } | null;
   } | null;
+}
+
+export interface ImapStatusSummary {
+  configured: boolean;
+  accountEmail: string | null;
+  lastCheckedAt: string | null;
+  lastStatus: string | null;
+  lastError: string | null;
+  processedCount: number;
+  oooCount: number;
+  bouncedCount: number;
 }
 
 export interface WarmupSettingsSummary {
@@ -89,6 +102,7 @@ export interface AnalyticsDashboardData {
   recentReplies: LeadReplyItem[];
   recentFailures: FailedOutreachItem[];
   warmup: WarmupSettingsSummary;
+  imap: ImapStatusSummary;
 }
 
 function pct(part: number, total: number): number {
@@ -117,44 +131,59 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
 
   try {
     await requireAuth();
-    const [logsRes, sourcesRes, leadsRes, repliesRes, failuresRes, warmupRes] = await Promise.all([
-      query<{
-        status: string;
-        delivered_at: string | null;
-        opened_at: string | null;
-        clicked_at: string | null;
-        bounced_at: string | null;
-      }>(
-        "SELECT status, delivered_at, opened_at, clicked_at, bounced_at FROM outreach_logs WHERE channel = 'email'"
-      ),
-      query<LeadSource>("SELECT * FROM lead_sources ORDER BY annual_cost_usd DESC, name ASC"),
-      query<{ status: string; source_id: string | null; validation_status: string }>(
-        "SELECT status, source_id, validation_status FROM leads"
-      ),
-      query<LeadReplyItem>(
-        `SELECT lr.id, lr.lead_id, lr.from_email, lr.subject, lr.body_text, lr.received_at,
-                CASE WHEN l.id IS NOT NULL THEN jsonb_build_object(
-                  'first_name', l.first_name,
-                  'last_name', l.last_name,
-                  'status', l.status,
-                  'company', CASE WHEN c.id IS NOT NULL THEN jsonb_build_object('name', c.name) ELSE NULL END
-                ) ELSE NULL END AS lead
-         FROM lead_replies lr
-         LEFT JOIN leads l ON l.id = lr.lead_id
-         LEFT JOIN companies c ON c.id = l.company_id
-         ORDER BY lr.received_at DESC
-         LIMIT 20`
-      ),
-      query<FailedOutreachItem>(
-        `SELECT ol.id, COALESCE(l.email, 'desconocido') AS lead_email, ol.subject, ol.error_message, ol.sent_at
-         FROM outreach_logs ol
-         LEFT JOIN leads l ON l.id = ol.lead_id
-         WHERE ol.channel = 'email' AND ol.status = 'failed'
-         ORDER BY ol.sent_at DESC
-         LIMIT 15`
-      ),
-      query("SELECT * FROM domain_warmup_settings LIMIT 1"),
-    ]);
+    const imapCfg = getImapConfig();
+    const [logsRes, sourcesRes, leadsRes, repliesRes, failuresRes, warmupRes, imapRes] =
+      await Promise.all([
+        query<{
+          status: string;
+          delivered_at: string | null;
+          opened_at: string | null;
+          clicked_at: string | null;
+          bounced_at: string | null;
+        }>(
+          "SELECT status, delivered_at, opened_at, clicked_at, bounced_at FROM outreach_logs WHERE channel = 'email'"
+        ),
+        query<LeadSource>("SELECT * FROM lead_sources ORDER BY annual_cost_usd DESC, name ASC"),
+        query<{ status: string; source_id: string | null; validation_status: string }>(
+          "SELECT status, source_id, validation_status FROM leads"
+        ),
+        query<LeadReplyItem>(
+          `SELECT lr.id, lr.lead_id, lr.from_email, lr.subject, lr.body_text, lr.reply_type, lr.received_at,
+                  CASE WHEN l.id IS NOT NULL THEN jsonb_build_object(
+                    'first_name', l.first_name,
+                    'last_name', l.last_name,
+                    'status', l.status,
+                    'company', CASE WHEN c.id IS NOT NULL THEN jsonb_build_object('name', c.name) ELSE NULL END
+                  ) ELSE NULL END AS lead
+           FROM lead_replies lr
+           LEFT JOIN leads l ON l.id = lr.lead_id
+           LEFT JOIN companies c ON c.id = l.company_id
+           ORDER BY lr.received_at DESC
+           LIMIT 20`
+        ),
+        query<FailedOutreachItem>(
+          `SELECT ol.id, COALESCE(l.email, 'desconocido') AS lead_email, ol.subject, ol.error_message, ol.sent_at
+           FROM outreach_logs ol
+           LEFT JOIN leads l ON l.id = ol.lead_id
+           WHERE ol.channel = 'email' AND ol.status = 'failed'
+           ORDER BY ol.sent_at DESC
+           LIMIT 15`
+        ),
+        query("SELECT * FROM domain_warmup_settings LIMIT 1"),
+        imapCfg
+          ? query<{
+              account_email: string;
+              last_checked_at: string | null;
+              last_status: string | null;
+              last_error: string | null;
+              processed_count: number;
+              ooo_count: number;
+              bounced_count: number;
+            }>("SELECT * FROM imap_sync_state WHERE account_email = $1 LIMIT 1", [
+              imapCfg.user.toLowerCase(),
+            ])
+          : Promise.resolve({ rows: [] as any[] }),
+      ]);
 
     const logs = logsRes.rows;
     const totalSent = logs.filter((l) => l.status !== "failed").length;
@@ -268,6 +297,18 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
         }
       : defaultWarmup;
 
+    const imapRow = imapRes.rows[0];
+    const imap: ImapStatusSummary = {
+      configured: Boolean(imapCfg),
+      accountEmail: imapCfg?.user || null,
+      lastCheckedAt: imapRow?.last_checked_at || null,
+      lastStatus: imapRow?.last_status || null,
+      lastError: imapRow?.last_error || null,
+      processedCount: Number(imapRow?.processed_count || 0),
+      oooCount: Number(imapRow?.ooo_count || 0),
+      bouncedCount: Number(imapRow?.bounced_count || 0),
+    };
+
     return {
       deliverability,
       sourceRoi,
@@ -275,6 +316,7 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
       recentReplies,
       recentFailures,
       warmup,
+      imap,
     };
   } catch (err) {
     console.error("[Analytics] Error:", err);
@@ -296,6 +338,16 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
       recentReplies: [],
       recentFailures: [],
       warmup: defaultWarmup,
+      imap: {
+        configured: false,
+        accountEmail: null,
+        lastCheckedAt: null,
+        lastStatus: null,
+        lastError: null,
+        processedCount: 0,
+        oooCount: 0,
+        bouncedCount: 0,
+      },
     };
   }
 }
@@ -428,6 +480,9 @@ export async function triggerOutreachBatchAction(options: {
 }): Promise<{ success: boolean; summary?: any; error?: string }> {
   try {
     await requireAuth(["admin", "operator"]);
+    if (!options.dryRun) {
+      await syncHostingerInbox();
+    }
     const summary = await runOutreachBatch({
       dryRun: Boolean(options.dryRun),
       skipDelay: Boolean(options.dryRun) || Boolean(options.skipDelay),
@@ -437,4 +492,9 @@ export async function triggerOutreachBatchAction(options: {
   } catch (err: any) {
     return { success: false, error: err?.message || "Error al ejecutar tanda." };
   }
+}
+
+export async function syncImapNowAction(): Promise<ImapSyncSummary> {
+  await requireAuth(["admin", "operator"]);
+  return syncHostingerInbox();
 }

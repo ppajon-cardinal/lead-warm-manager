@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runOutreachBatch } from "@/lib/cadence-runner";
+import { isImapConfigured, syncHostingerInbox } from "@/lib/imap-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +14,9 @@ function isAuthorized(req: NextRequest): boolean {
 
 /**
  * Motor de ejecución de cadencias (diseñado para Coolify Scheduled Tasks).
- * Con la agenda parametrizada en BD, podés dejar en Coolify un latido fijo (ej. cada 30 min):
- *   wget -qO- --header="Authorization: Bearer $CRON_SECRET" "http://127.0.0.1:3000/api/cron/process-cadences"
+ * 1. Sincroniza primero la casilla IMAP (Hostinger) si está configurada para pausar
+ *    respuestas reales o posponer Out-of-Office ANTES de enviar la tanda.
+ * 2. Ejecuta los envíos que correspondan según ventana horaria ART por base y cuota.
  */
 export async function GET(req: NextRequest) {
   if (!isAuthorized(req)) {
@@ -30,13 +32,22 @@ export async function GET(req: NextRequest) {
   const force = req.nextUrl.searchParams.get("force") === "true";
 
   try {
+    let imapSync = null;
+    if (!dryRun && isImapConfigured()) {
+      imapSync = await syncHostingerInbox();
+    }
+
     const summary = await runOutreachBatch({
       batchSize,
       dryRun,
       skipDelay,
       force,
     });
-    return NextResponse.json(summary);
+
+    return NextResponse.json({
+      ...summary,
+      imapSync,
+    });
   } catch (err: any) {
     console.error("[Cron process-cadences] Error:", err);
     return NextResponse.json(

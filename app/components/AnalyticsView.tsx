@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import {
   getAnalyticsDashboard,
   updateWarmupControls,
+  syncImapNowAction,
   type AnalyticsDashboardData,
 } from "@/app/actions/analytics";
 import { SendingSchedulePanel } from "@/app/components/SendingSchedulePanel";
@@ -22,6 +23,7 @@ import {
   Loader2,
   RefreshCw,
   Clock,
+  Inbox,
 } from "lucide-react";
 
 interface AnalyticsViewProps {
@@ -34,6 +36,8 @@ export function AnalyticsView({ onSourcesUpdated }: AnalyticsViewProps) {
   const [isLoading, setIsLoading] = useState(true);
   const [isUpdatingWarmup, setIsUpdatingWarmup] = useState(false);
   const [dailyLimitInput, setDailyLimitInput] = useState(30);
+  const [isSyncingImap, setIsSyncingImap] = useState(false);
+  const [imapFeedback, setImapFeedback] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setIsLoading(true);
@@ -65,6 +69,26 @@ export function AnalyticsView({ onSourcesUpdated }: AnalyticsViewProps) {
     setIsUpdatingWarmup(false);
   };
 
+  const handleSyncImap = async () => {
+    setIsSyncingImap(true);
+    setImapFeedback(null);
+    try {
+      const res = await syncImapNowAction();
+      if (!res.configured) {
+        setImapFeedback("Faltan las variables IMAP_HOST, IMAP_USER y IMAP_PASSWORD en Coolify.");
+      } else if (!res.ok) {
+        setImapFeedback(`Error IMAP: ${res.error}`);
+      } else {
+        setImapFeedback(
+          `Revisados ${res.checkedCount} mensajes nuevos (${res.humanReplies} respuestas reales, ${res.oooReplies} Out-of-Office pospuestos, ${res.bounces} rebotes).`
+        );
+      }
+      await load();
+    } finally {
+      setIsSyncingImap(false);
+    }
+  };
+
   if (isLoading || !data) {
     return (
       <div className="flex-1 flex items-center justify-center gap-2 text-xs text-slate-500">
@@ -74,7 +98,7 @@ export function AnalyticsView({ onSourcesUpdated }: AnalyticsViewProps) {
     );
   }
 
-  const { deliverability, sourceRoi, sources, recentReplies, recentFailures, warmup } = data;
+  const { deliverability, sourceRoi, sources, recentReplies, recentFailures, warmup, imap } = data;
   const bounceDanger = deliverability.bounceRatePct >= warmup.max_bounce_rate_pct;
   const bounceWarn =
     !bounceDanger && deliverability.bounceRatePct >= warmup.max_bounce_rate_pct * 0.65;
@@ -359,49 +383,107 @@ export function AnalyticsView({ onSourcesUpdated }: AnalyticsViewProps) {
         </div>
       )}
 
-      {/* Bandeja de Últimas Respuestas Detectadas */}
+      {/* Bandeja de Últimas Respuestas Detectadas + Estado IMAP */}
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
-        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-blue-600" />
-            Últimas Respuestas Detectadas Automáticamente
-          </h3>
-          <span className="text-[11px] text-slate-500">
-            Endpoint: <code>POST /api/webhooks/inbound-reply</code>
-          </span>
+        <div className="px-4 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-blue-600" />
+              Respuestas Entrantes & Filtro Out-of-Office
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
+              {imap.configured ? (
+                <>
+                  <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+                    <Inbox className="h-3 w-3" /> IMAP activo ({imap.accountEmail})
+                  </span>
+                  {imap.lastCheckedAt && (
+                    <span>
+                      · Último chequeo: {new Date(imap.lastCheckedAt).toLocaleString("es-AR")}
+                    </span>
+                  )}
+                  {imap.lastStatus === "error" && imap.lastError && (
+                    <span className="text-rose-600 font-medium">· Error: {imap.lastError}</span>
+                  )}
+                </>
+              ) : (
+                <span>
+                  IMAP no configurado aún (cargá <code>IMAP_HOST</code>, <code>IMAP_USER</code>,{" "}
+                  <code>IMAP_PASSWORD</code> en Coolify)
+                </span>
+              )}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {imap.configured && (
+              <button
+                disabled={isSyncingImap}
+                onClick={handleSyncImap}
+                className="flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 text-xs font-semibold text-indigo-700 cursor-pointer disabled:opacity-50"
+              >
+                {isSyncingImap ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                <span>Revisar Casilla Ahora (IMAP)</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {imapFeedback && (
+          <div className="px-4 py-2 bg-indigo-50 border-b border-indigo-100 text-xs text-indigo-800 font-medium">
+            {imapFeedback}
+          </div>
+        )}
 
         <div className="divide-y divide-slate-100">
           {recentReplies.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">
-              Todavía no se registraron respuestas entrantes. Cuando conectes Cloudflare Email Routing o Resend Inbound al webhook, aparecerán aquí y pausarán la secuencia del contacto automáticamente.
+              Todavía no se registraron respuestas entrantes. Las respuestas humanas pausan la secuencia automáticamente; los Out-of-Office la posponen +4 días sin cancelarla.
             </div>
           ) : (
-            recentReplies.map((reply) => (
-              <div key={reply.id} className="p-4 hover:bg-slate-50/70 space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900">
-                      {reply.lead?.company?.name || reply.from_email}
-                    </span>
-                    <span className="font-mono text-[11px] text-slate-500">
-                      ({reply.from_email})
+            recentReplies.map((reply) => {
+              const rType = reply.reply_type || "human";
+              const typeBadge =
+                rType === "ooo"
+                  ? { label: "Out of Office (+4d)", cls: "bg-amber-50 text-amber-800 border-amber-200" }
+                  : rType === "bounce"
+                    ? { label: "Rebote NDR", cls: "bg-rose-50 text-rose-700 border-rose-200" }
+                    : { label: "Respuesta Humana", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
+              return (
+                <div key={reply.id} className="p-4 hover:bg-slate-50/70 space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold ${typeBadge.cls}`}
+                      >
+                        {typeBadge.label}
+                      </span>
+                      <span className="font-bold text-slate-900">
+                        {reply.lead?.company?.name || reply.from_email}
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500">
+                        ({reply.from_email})
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-400">
+                      {new Date(reply.received_at).toLocaleString("es-AR")}
                     </span>
                   </div>
-                  <span className="text-[11px] text-slate-400">
-                    {new Date(reply.received_at).toLocaleString()}
-                  </span>
+                  {reply.subject && (
+                    <p className="text-xs font-semibold text-indigo-700">{reply.subject}</p>
+                  )}
+                  {reply.body_text && (
+                    <p className="text-xs text-slate-600 line-clamp-3 whitespace-pre-line">
+                      {reply.body_text}
+                    </p>
+                  )}
                 </div>
-                {reply.subject && (
-                  <p className="text-xs font-semibold text-indigo-700">{reply.subject}</p>
-                )}
-                {reply.body_text && (
-                  <p className="text-xs text-slate-600 line-clamp-3 whitespace-pre-line">
-                    {reply.body_text}
-                  </p>
-                )}
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
