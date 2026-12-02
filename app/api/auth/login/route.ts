@@ -15,10 +15,8 @@ import {
 export const dynamic = "force-dynamic";
 
 function isHttpsRequest(req: NextRequest): boolean {
-  return (
-    req.headers.get("x-forwarded-proto") === "https" ||
-    req.nextUrl.protocol === "https:"
-  );
+  const proto = req.headers.get("x-forwarded-proto")?.split(",")[0].trim();
+  return proto === "https" || req.nextUrl.protocol === "https:";
 }
 
 function getClientIp(req: NextRequest): string {

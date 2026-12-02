@@ -26,6 +26,9 @@ export async function middleware(req: NextRequest) {
   const session = await verifySessionToken(token);
 
   if (!session) {
+    if (token) {
+      console.warn("[Middleware] Token rechazado en", pathname);
+    }
     // Bloquear invocaciones directas a Server Actions o APIs privadas sin sesión
     if (req.headers.get("next-action") || pathname.startsWith("/api/")) {
       return NextResponse.json(

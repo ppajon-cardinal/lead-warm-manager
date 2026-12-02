@@ -113,18 +113,27 @@ export async function getSessionUser(): Promise<AuthUser | null> {
   try {
     const cookieStore = await cookies();
     const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (!token) return null;
+
     const payload = await verifySessionToken(token);
-    if (!payload) return null;
+    if (!payload) {
+      console.warn("[Auth] Cookie presente pero token inválido o expirado");
+      return null;
+    }
 
     const { rows } = await query<AuthUser>(
       "SELECT id, email, full_name, role, is_active FROM users WHERE id = $1 LIMIT 1",
       [payload.uid]
     );
     const user = rows[0];
-    if (!user || !user.is_active) return null;
+    if (!user || !user.is_active) {
+      console.warn("[Auth] Usuario inexistente o suspendido:", payload.uid);
+      return null;
+    }
 
     return user;
-  } catch {
+  } catch (err) {
+    console.error("[Auth] Error en getSessionUser:", err);
     return null;
   }
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   Globe,
   Lock,
@@ -14,7 +13,6 @@ import {
 } from "lucide-react";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [isCheckingSetup, setIsCheckingSetup] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
 
@@ -73,8 +71,7 @@ export default function LoginPage() {
         return;
       }
 
-      router.replace("/");
-      router.refresh();
+      window.location.assign("/");
     } catch {
       setError("Error de conexión con el servidor.");
     } finally {
