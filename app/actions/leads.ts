@@ -662,6 +662,31 @@ export async function bulkUpdateLeadStatus(
   }
 }
 
+export async function bulkAssignLeadsToSource(
+  leadIds: string[],
+  sourceId: string | null
+): Promise<{ success: boolean; updatedCount: number; error?: string }> {
+  try {
+    await requireAuth(["admin", "operator"]);
+    if (!leadIds.length) return { success: true, updatedCount: 0 };
+
+    for (const idChunk of chunkArray(leadIds, CHUNK_SIZE)) {
+      await query(
+        "UPDATE leads SET source_id = $1::uuid, updated_at = now() WHERE id = ANY($2::uuid[])",
+        [sourceId || null, idChunk]
+      );
+    }
+
+    return { success: true, updatedCount: leadIds.length };
+  } catch (err: any) {
+    return {
+      success: false,
+      updatedCount: 0,
+      error: err?.message || "Error al asignar base.",
+    };
+  }
+}
+
 export async function bulkDeleteLeads(
   leadIds: string[]
 ): Promise<{ success: boolean; deletedCount: number; error?: string }> {

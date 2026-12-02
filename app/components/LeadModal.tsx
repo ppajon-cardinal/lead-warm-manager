@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { type Lead, type Cadence, type LeadFormData, type LeadStatus } from "@/types/database";
+import { type Lead, type Cadence, type LeadSource, type LeadFormData, type LeadStatus } from "@/types/database";
 import { X, Loader2, UserPlus, Edit3, Building2, Mail, Globe, MapPin, Tag } from "lucide-react";
 
 interface LeadModalProps {
@@ -9,6 +9,7 @@ interface LeadModalProps {
   onClose: () => void;
   leadToEdit?: Lead | null;
   cadences?: Cadence[];
+  sources?: LeadSource[];
   onSave: (formData: LeadFormData) => Promise<{ success: boolean; error?: string }>;
 }
 
@@ -17,6 +18,7 @@ export function LeadModal({
   onClose,
   leadToEdit,
   cadences = [],
+  sources = [],
   onSave,
 }: LeadModalProps) {
   const isEditing = !!leadToEdit;
@@ -32,6 +34,7 @@ export function LeadModal({
   const [interestsText, setInterestsText] = useState("");
   const [notes, setNotes] = useState("");
   const [status, setStatus] = useState<LeadStatus>("new");
+  const [sourceId, setSourceId] = useState<string>("");
   const [cadenceId, setCadenceId] = useState<string>("");
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -50,6 +53,7 @@ export function LeadModal({
       setInterestsText((leadToEdit.interests || []).join(", "));
       setNotes(leadToEdit.notes || "");
       setStatus(leadToEdit.status || "new");
+      setSourceId(leadToEdit.source_id || "");
       setCadenceId(leadToEdit.enrollment?.cadence_id || "");
     } else {
       setEmail("");
@@ -63,6 +67,7 @@ export function LeadModal({
       setInterestsText("");
       setNotes("");
       setStatus("new");
+      setSourceId("");
       setCadenceId("");
     }
     setErrorMessage(null);
@@ -98,6 +103,7 @@ export function LeadModal({
       interests,
       notes: notes.trim() || undefined,
       status,
+      source_id: sourceId || "",
       cadence_id: cadenceId || undefined,
     };
 
@@ -287,8 +293,26 @@ export function LeadModal({
             </div>
           </div>
 
-          {/* Estado y Secuencia */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50/80 p-3 rounded-xl border border-slate-200">
+          {/* Base / Fuente, Estado y Secuencia */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50/80 p-3 rounded-xl border border-slate-200">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Base / Mercado (Fuente)
+              </label>
+              <select
+                value={sourceId}
+                onChange={(e) => setSourceId(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 p-2 text-xs bg-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              >
+                <option value="">(Sin asignar / Global)</option>
+                {sources.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
                 Estado en el Pipeline

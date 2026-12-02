@@ -50,6 +50,7 @@ interface KanbanBoardProps {
   onEnrollInSequence?: (leadId: string, cadenceId: string) => void;
   onBulkEnroll?: (leadIds: string[], cadenceId: string) => Promise<void>;
   onBulkStatusChange?: (leadIds: string[], newStatus: LeadStatus) => Promise<void>;
+  onBulkAssignSource?: (leadIds: string[], sourceId: string | null) => Promise<void>;
   onBulkDelete?: (leadIds: string[]) => Promise<void>;
   onBulkSuppress?: (leadIds: string[], reason: SuppressionReason) => Promise<void>;
   onRefresh: () => void;
@@ -137,6 +138,7 @@ export function KanbanBoard({
   onEnrollInSequence,
   onBulkEnroll,
   onBulkStatusChange,
+  onBulkAssignSource,
   onBulkDelete,
   onBulkSuppress,
   onRefresh,
@@ -315,6 +317,20 @@ export function KanbanBoard({
     setIsBulkBusy(true);
     try {
       await onBulkStatusChange(Array.from(selectedIds), status);
+      setSelectedIds(new Set());
+    } finally {
+      setIsBulkBusy(false);
+    }
+  };
+
+  const handleBulkSource = async (sourceValue: string) => {
+    if (!onBulkAssignSource || selectedIds.size === 0) return;
+    setIsBulkBusy(true);
+    try {
+      await onBulkAssignSource(
+        Array.from(selectedIds),
+        sourceValue === "__none__" ? null : sourceValue
+      );
       setSelectedIds(new Set());
     } finally {
       setIsBulkBusy(false);
@@ -653,6 +669,30 @@ export function KanbanBoard({
               <option value="added_to_master">En Base Maestra (Brevo)</option>
               <option value="unresponsive">Sin Respuesta</option>
             </select>
+
+            {sources.length > 0 && (
+              <select
+                disabled={isBulkBusy}
+                defaultValue=""
+                onChange={(e) => {
+                  if (e.target.value) {
+                    handleBulkSource(e.target.value);
+                    e.target.value = "";
+                  }
+                }}
+                className="bg-indigo-800 border border-indigo-700 text-white rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer"
+              >
+                <option value="" disabled>
+                  Asignar Base...
+                </option>
+                <option value="__none__">(Sin base / Global)</option>
+                {sources.map((src) => (
+                  <option key={src.id} value={src.id}>
+                    {src.name}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <button
               disabled={isBulkBusy}

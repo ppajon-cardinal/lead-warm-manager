@@ -20,6 +20,7 @@ import {
   updateLead,
   bulkEnrollLeadsInSequence,
   bulkUpdateLeadStatus,
+  bulkAssignLeadsToSource,
   bulkDeleteLeads,
   bulkSuppressLeads,
 } from "@/app/actions/leads";
@@ -170,6 +171,15 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
       await loadData();
     } else {
       alert("Error al actualizar lote: " + res.error);
+    }
+  };
+
+  const handleBulkAssignSource = async (leadIds: string[], sourceId: string | null) => {
+    const res = await bulkAssignLeadsToSource(leadIds, sourceId);
+    if (res.success) {
+      await loadData();
+    } else {
+      alert("Error al asignar base: " + res.error);
     }
   };
 
@@ -334,6 +344,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
                 onEnrollInSequence={handleEnrollInSequence}
                 onBulkEnroll={handleBulkEnroll}
                 onBulkStatusChange={handleBulkStatusChange}
+                onBulkAssignSource={handleBulkAssignSource}
                 onBulkDelete={handleBulkDelete}
                 onBulkSuppress={handleBulkSuppress}
                 onRefresh={loadData}
@@ -375,6 +386,7 @@ export function DashboardClient({ initialUser }: DashboardClientProps) {
           onClose={() => setIsLeadModalOpen(false)}
           leadToEdit={leadToEdit}
           cadences={cadences}
+          sources={sources}
           onSave={handleSaveLead}
         />
       </main>
