@@ -83,6 +83,8 @@ export function SendingSchedulePanel({
   const [minDelay, setMinDelay] = useState(warmup.min_delay_seconds);
   const [maxDelay, setMaxDelay] = useState(warmup.max_delay_seconds);
   const [maxBounce, setMaxBounce] = useState(warmup.max_bounce_rate_pct);
+  const [sendPlainText, setSendPlainText] = useState(warmup.send_plain_text);
+  const [includeUnsubscribe, setIncludeUnsubscribe] = useState(warmup.include_unsubscribe_footer);
   const [isSavingGlobal, setIsSavingGlobal] = useState(false);
   const [testSkipDelay, setTestSkipDelay] = useState(false);
 
@@ -129,6 +131,8 @@ export function SendingSchedulePanel({
     setMinDelay(warmup.min_delay_seconds);
     setMaxDelay(warmup.max_delay_seconds);
     setMaxBounce(warmup.max_bounce_rate_pct);
+    setSendPlainText(warmup.send_plain_text);
+    setIncludeUnsubscribe(warmup.include_unsubscribe_footer);
   }, [warmup]);
 
   useEffect(() => {
@@ -162,6 +166,8 @@ export function SendingSchedulePanel({
       minDelaySeconds: minDelay,
       maxDelaySeconds: maxDelay,
       maxBounceRatePct: maxBounce,
+      sendPlainText,
+      includeUnsubscribeFooter: includeUnsubscribe,
     });
     setIsSavingGlobal(false);
     if (res.success) {
@@ -581,6 +587,31 @@ export function SendingSchedulePanel({
                 onChange={(e) => setMaxBounce(Number(e.target.value))}
                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
               />
+            </div>
+
+            <div className="col-span-2 sm:col-span-3 pt-2 border-t border-slate-200/80 space-y-2">
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sendPlainText}
+                  onChange={(e) => setSendPlainText(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600"
+                />
+                <span>
+                  Enviar en <strong>Texto Plano 1 a 1</strong> (sin HTML ni imágenes — máxima llegada a bandeja Principal)
+                </span>
+              </label>
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeUnsubscribe}
+                  onChange={(e) => setIncludeUnsubscribe(e.target.checked)}
+                  className="rounded border-slate-300 text-indigo-600"
+                />
+                <span>
+                  Agregar cabecera/pie <code>List-Unsubscribe</code> (desactivado = conversación humana 1 a 1)
+                </span>
+              </label>
             </div>
           </div>
         </div>

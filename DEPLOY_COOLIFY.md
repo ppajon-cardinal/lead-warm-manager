@@ -20,6 +20,7 @@ Esta guía deja **Lead Warm Manager** corriendo en producción en tu servidor **
    - `003_outreach_tracking_and_replies.sql`
    - `004_auth_and_access_control.sql`
    - `005_sending_schedules_per_base.sql`
+   - `006_deliverability_plain_text_mode.sql`
 
 ---
 

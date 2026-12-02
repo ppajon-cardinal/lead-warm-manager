@@ -283,12 +283,18 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
       continue;
     }
 
+    const sendPlainText = warmupRow?.send_plain_text ?? true;
+    const includeUnsubscribe = Boolean(warmupRow?.include_unsubscribe_footer);
+
     const rendered = renderEmailTemplate({
       subject: currentStep.template_subject || `Colaboración B2B — ${cadence.name}`,
       body: currentStep.template_body,
       lead,
       resource: currentStep.resource,
+      includeUnsubscribeFooter: includeUnsubscribe,
     });
+
+    const loggedBody = sendPlainText ? rendered.text : rendered.html;
 
     emailsHandledInBatch++;
 
@@ -298,7 +304,7 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
         baseName,
         status: "dry_run_ready",
         stepOrder: currentStep.step_order,
-        note: `Asunto: ${rendered.subject}`,
+        note: `Asunto: ${rendered.subject} (${sendPlainText ? "Texto Plano" : "HTML"})`,
       });
       continue;
     }
@@ -313,13 +319,16 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
       const sent = await sendEmailSafe({
         to: lead.email,
         subject: rendered.subject,
-        html: rendered.html,
+        text: rendered.text,
+        html: sendPlainText ? undefined : rendered.html,
         from: effectiveFrom,
         replyTo: warmupRow?.reply_to_email || DEFAULT_REPLY_TO_EMAIL,
-        headers: {
-          "List-Unsubscribe": `<${rendered.unsubscribeUrl}>`,
-          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-        },
+        headers: includeUnsubscribe
+          ? {
+              "List-Unsubscribe": `<${rendered.unsubscribeUrl}>`,
+              "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            }
+          : undefined,
         tags: [
           { name: "lead_id", value: lead.id },
           { name: "cadence_id", value: cadence.id },
@@ -331,7 +340,7 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
         `INSERT INTO outreach_logs
            (lead_id, cadence_step_id, channel, subject, message_body, resend_email_id, status, sent_at)
          VALUES ($1, $2, 'email', $3, $4, $5, 'sent', now())`,
-        [lead.id, currentStep.id, rendered.subject, rendered.html, sent?.id || null]
+        [lead.id, currentStep.id, rendered.subject, loggedBody, sent?.id || null]
       );
 
       const nextStep = steps.find(
@@ -385,7 +394,7 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
           lead.id,
           currentStep.id,
           rendered.subject,
-          rendered.html,
+          loggedBody,
           sendErr?.message || "Error de envío",
         ]
       );

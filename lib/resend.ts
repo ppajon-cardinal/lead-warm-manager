@@ -19,7 +19,8 @@ export const DEFAULT_REPLY_TO_EMAIL =
 export interface SendEmailParams {
   to: string;
   subject: string;
-  html: string;
+  html?: string;
+  text?: string;
   from?: string;
   replyTo?: string;
   headers?: Record<string, string>;
@@ -40,21 +41,27 @@ export async function sendEmailSafe(params: SendEmailParams) {
     to,
     subject,
     html,
+    text,
     from = DEFAULT_FROM_EMAIL,
     replyTo = DEFAULT_REPLY_TO_EMAIL,
     headers,
     tags,
   } = params;
 
-  const result = await resend.emails.send({
+  const payload: any = {
     from,
     to,
     subject,
-    html,
-    replyTo,
-    headers,
-    tags,
-  });
+  };
+
+  if (text) payload.text = text;
+  if (html) payload.html = html;
+  if (!text && !html) payload.text = "";
+  if (replyTo) payload.replyTo = replyTo;
+  if (headers && Object.keys(headers).length > 0) payload.headers = headers;
+  if (tags && tags.length > 0) payload.tags = tags;
+
+  const result = await resend.emails.send(payload);
 
   if (result.error) {
     throw new Error(`Error al enviar con Resend: ${result.error.message}`);

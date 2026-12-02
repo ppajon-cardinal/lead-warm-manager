@@ -67,11 +67,16 @@ export function EmailEditor({
     insertText(boxHtml);
   };
 
-  // Preview con sustitución simulada
-  const previewHtml = value
+  // Preview con sustitución simulada (soportando texto plano con saltos de línea y HTML)
+  const replacedPreview = value
     .replace(/\{\{first_name\}\}/g, '<span style="background-color: #e0e7ff; color: #3730a3; padding: 2px 4px; border-radius: 3px; font-weight: 600;">Sophie</span>')
     .replace(/\{\{company_name\}\}/g, '<span style="background-color: #e0e7ff; color: #3730a3; padding: 2px 4px; border-radius: 3px; font-weight: 600;">Paris South America Tours</span>')
-    .replace(/\{\{resource_url\}\}/g, '<a href="#" style="color: #4f46e5; text-decoration: underline;">https://latincoming.com/resources/patagonia-10d.pdf</a>');
+    .replace(/\{\{resource_url\}\}/g, '<a href="#" style="color: #4f46e5; text-decoration: underline;">https://tripssouthamerica.com/resources/patagonia-10d.pdf</a>');
+
+  const isPlainTextBody = !/<(p|div|br|h1|h2|h3|table|ul|ol)\b/i.test(value);
+  const previewHtml = isPlainTextBody
+    ? replacedPreview.replace(/\n/g, "<br />")
+    : replacedPreview;
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs space-y-0">
@@ -172,21 +177,26 @@ export function EmailEditor({
       </div>
 
       {/* Fila de Variables dinámicas insertables */}
-      <div className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100/70 border-b border-slate-200 text-[11px]">
-        <span className="text-slate-500 font-medium mr-1 flex items-center gap-1">
-          <Sparkles className="h-3 w-3 text-indigo-500" />
-          <span>Insertar variable:</span>
+      <div className="flex flex-wrap items-center justify-between gap-1.5 px-3 py-1.5 bg-slate-100/70 border-b border-slate-200 text-[11px]">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-slate-500 font-medium mr-1 flex items-center gap-1">
+            <Sparkles className="h-3 w-3 text-indigo-500" />
+            <span>Insertar variable:</span>
+          </span>
+          {variables.map((v) => (
+            <button
+              key={v.tag}
+              type="button"
+              onClick={() => insertVariable(v.tag)}
+              className="px-2 py-0.5 rounded bg-white hover:bg-indigo-50 text-indigo-700 border border-slate-200 hover:border-indigo-300 font-mono text-[10px] font-semibold transition-all cursor-pointer"
+            >
+              {v.label} ({v.tag})
+            </button>
+          ))}
+        </div>
+        <span className="text-[10px] text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded font-medium">
+          Recomendado: texto limpio 1 a 1 (sin imágenes ni cajas HTML)
         </span>
-        {variables.map((v) => (
-          <button
-            key={v.tag}
-            type="button"
-            onClick={() => insertVariable(v.tag)}
-            className="px-2 py-0.5 rounded bg-white hover:bg-indigo-50 text-indigo-700 border border-slate-200 hover:border-indigo-300 font-mono text-[10px] font-semibold transition-all cursor-pointer"
-          >
-            {v.label} ({v.tag})
-          </button>
-        ))}
       </div>
 
       {/* Área de Trabajo: Editor vs Preview */}

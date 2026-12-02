@@ -65,6 +65,8 @@ export interface WarmupSettingsSummary {
   batch_size: number;
   min_interval_minutes: number;
   last_batch_run_at: string | null;
+  send_plain_text: boolean;
+  include_unsubscribe_footer: boolean;
 }
 
 export interface SourceWithStats extends LeadSource {
@@ -109,6 +111,8 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
     batch_size: 5,
     min_interval_minutes: 55,
     last_batch_run_at: null,
+    send_plain_text: true,
+    include_unsubscribe_footer: false,
   };
 
   try {
@@ -259,6 +263,8 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
           batch_size: Number(w.batch_size ?? 5),
           min_interval_minutes: Number(w.min_interval_minutes ?? 55),
           last_batch_run_at: w.last_batch_run_at || null,
+          send_plain_text: w.send_plain_text ?? true,
+          include_unsubscribe_footer: Boolean(w.include_unsubscribe_footer ?? false),
         }
       : defaultWarmup;
 
@@ -306,6 +312,8 @@ export async function updateWarmupControls(params: {
   minDelaySeconds?: number;
   maxDelaySeconds?: number;
   maxBounceRatePct?: number;
+  sendPlainText?: boolean;
+  includeUnsubscribeFooter?: boolean;
 }): Promise<{ success: boolean; error?: string }> {
   try {
     await requireAuth(["admin", "operator"]);
@@ -359,8 +367,10 @@ export async function updateWarmupControls(params: {
              min_delay_seconds = COALESCE($9, min_delay_seconds),
              max_delay_seconds = COALESCE($10, max_delay_seconds),
              max_bounce_rate_pct = COALESCE($11, max_bounce_rate_pct),
+             send_plain_text = COALESCE($12, send_plain_text),
+             include_unsubscribe_footer = COALESCE($13, include_unsubscribe_footer),
              updated_at = now()
-         WHERE id = $12`,
+         WHERE id = $14`,
         [
           safeSender ?? null,
           safeLimit ?? null,
@@ -373,6 +383,8 @@ export async function updateWarmupControls(params: {
           safeMinDelay ?? null,
           safeMaxDelay ?? null,
           safeBounce ?? null,
+          params.sendPlainText ?? null,
+          params.includeUnsubscribeFooter ?? null,
           existing.id,
         ]
       );
@@ -381,9 +393,10 @@ export async function updateWarmupControls(params: {
         `INSERT INTO domain_warmup_settings (
            sender_email, current_daily_limit, target_daily_limit, is_paused,
            active_days, send_window_start, send_window_end, batch_size,
-           min_interval_minutes, min_delay_seconds, max_delay_seconds, max_bounce_rate_pct
+           min_interval_minutes, min_delay_seconds, max_delay_seconds, max_bounce_rate_pct,
+           send_plain_text, include_unsubscribe_footer
          )
-         VALUES ($1, $2, 30, $3, $4::int[], $5, $6, $7, $8, $9, $10, $11)`,
+         VALUES ($1, $2, 30, $3, $4::int[], $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
         [
           safeSender || defaultSender,
           safeLimit ?? 15,
@@ -396,6 +409,8 @@ export async function updateWarmupControls(params: {
           safeMinDelay ?? 45,
           safeMaxDelay ?? 120,
           safeBounce ?? 3.0,
+          params.sendPlainText ?? true,
+          params.includeUnsubscribeFooter ?? false,
         ]
       );
     }

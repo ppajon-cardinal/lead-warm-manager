@@ -4,9 +4,17 @@ import { type Lead, type Resource } from "@/types/database";
 const FALLBACK_GREETING: Record<string, string> = {
   en: "there",
   es: "equipo",
-  pt: "equipe",
+  pt: "pessoal",
   de: "Team",
   fr: "équipe",
+};
+
+const FALLBACK_COMPANY: Record<string, string> = {
+  en: "your team",
+  es: "su equipo",
+  pt: "sua equipe",
+  fr: "votre équipe",
+  de: "Ihr Team",
 };
 
 const UNSUBSCRIBE_LABEL: Record<string, string> = {
@@ -78,8 +86,50 @@ export function buildUnsubscribeUrl(leadId: string, email: string): string {
 }
 
 /**
- * Renderiza asunto y cuerpo de plantilla reemplazando variables dinámicas
- * con fallbacks seguros (especialmente cuando first_name viene vacío de Mailerfind).
+ * Convierte plantillas HTML o texto libre en texto plano limpio 1-a-1
+ * sin etiquetas, estilos ni imágenes externas.
+ */
+export function htmlToCleanPlainText(input: string): string {
+  let out = input
+    // Quitar imágenes por completo
+    .replace(/<img[^>]*>/gi, "")
+    // Convertir enlaces <a href="url">label</a>
+    .replace(/<a\b[^>]*href=["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href, label) => {
+      const cleanLabel = String(label).replace(/<[^>]+>/g, "").trim();
+      const cleanHref = String(href || "").trim();
+      if (!cleanHref || cleanHref === "#") return cleanLabel;
+      if (!cleanLabel || cleanLabel === cleanHref) return cleanHref;
+      return `${cleanLabel}: ${cleanHref}`;
+    })
+    // Saltos de línea estructurales
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h1|h2|h3|h4|li|tr)>/gi, "\n\n")
+    // Quitar cualquier otra etiqueta HTML
+    .replace(/<[^>]+>/g, "");
+
+  // Decodificar entidades HTML comunes
+  out = out
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&rarr;/gi, "->")
+    .replace(/&mdash;/gi, "—");
+
+  // Normalizar espacios por línea y evitar más de 2 saltos seguidos
+  return out
+    .split("\n")
+    .map((line) => line.replace(/[ \t]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Renderiza asunto y cuerpo de plantilla reemplazando variables dinámicas.
+ * Devuelve tanto `text` (texto plano limpio 1-a-1) como `html` opcional.
  */
 export function renderEmailTemplate(params: {
   subject: string;
@@ -88,12 +138,20 @@ export function renderEmailTemplate(params: {
     company?: { name?: string | null } | null;
   };
   resource?: Pick<Resource, "resource_url" | "title"> | null;
-}): { subject: string; html: string; unsubscribeUrl: string } {
-  const { subject, body, lead, resource } = params;
+  includeUnsubscribeFooter?: boolean;
+}): { subject: string; html: string; text: string; unsubscribeUrl: string } {
+  const {
+    subject,
+    body,
+    lead,
+    resource,
+    includeUnsubscribeFooter = false,
+  } = params;
   const lang = lead.preferred_language || "en";
 
   const firstName = lead.first_name?.trim() || FALLBACK_GREETING[lang] || "there";
-  const companyName = lead.company?.name?.trim() || "your team";
+  const companyName =
+    lead.company?.name?.trim() || FALLBACK_COMPANY[lang] || "your team";
   const resourceUrl = resource?.resource_url?.trim() || "";
   const instagramHandle = lead.instagram_handle ? `@${lead.instagram_handle}` : "";
   const unsubscribeUrl = buildUnsubscribeUrl(lead.id, lead.email);
@@ -107,11 +165,24 @@ export function renderEmailTemplate(params: {
       .replace(/\{\{\s*unsubscribe_url\s*\}\}/gi, unsubscribeUrl);
 
   const renderedSubject = replaceVars(subject);
-  let renderedHtml = replaceVars(body);
+  const replacedBody = replaceVars(body);
 
-  // Si la plantilla no incluye link de baja explícito, agregamos un pie discreto
-  if (!body.includes("unsubscribe_url")) {
+  // Construir versión texto plano 100% limpia
+  let renderedText = htmlToCleanPlainText(replacedBody);
+
+  // Construir versión HTML (preservando saltos si la plantilla es texto plano)
+  const hasHtmlBlocks = /<(p|div|br|h1|h2|h3|table|ul|ol)\b/i.test(replacedBody);
+  let renderedHtml = hasHtmlBlocks
+    ? replacedBody
+    : `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; line-height: 1.6;">${replacedBody
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/\n/g, "<br />")}</div>`;
+
+  if (includeUnsubscribeFooter && !body.includes("unsubscribe_url")) {
     const unsubText = UNSUBSCRIBE_LABEL[lang] || UNSUBSCRIBE_LABEL.en;
+    renderedText += `\n\n---\n${unsubText}\n${unsubscribeUrl}`;
     renderedHtml += `\n<p style="margin-top: 28px; padding-top: 12px; border-top: 1px solid #e2e8f0; font-size: 11px; color: #94a3b8;">
   <a href="${unsubscribeUrl}" style="color: #94a3b8; text-decoration: underline;">${unsubText}</a>
 </p>`;
@@ -120,6 +191,7 @@ export function renderEmailTemplate(params: {
   return {
     subject: renderedSubject,
     html: renderedHtml,
+    text: renderedText,
     unsubscribeUrl,
   };
 }
