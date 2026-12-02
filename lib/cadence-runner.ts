@@ -304,11 +304,17 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
     }
 
     try {
+      const envFrom = process.env.RESEND_FROM_EMAIL;
+      const effectiveFrom =
+        warmupRow?.sender_email && warmupRow.sender_email !== "info@latincoming.com"
+          ? warmupRow.sender_email
+          : envFrom || warmupRow?.sender_email || DEFAULT_FROM_EMAIL;
+
       const sent = await sendEmailSafe({
         to: lead.email,
         subject: rendered.subject,
         html: rendered.html,
-        from: warmupRow?.sender_email || DEFAULT_FROM_EMAIL,
+        from: effectiveFrom,
         replyTo: warmupRow?.reply_to_email || DEFAULT_REPLY_TO_EMAIL,
         headers: {
           "List-Unsubscribe": `<${rendered.unsubscribeUrl}>`,

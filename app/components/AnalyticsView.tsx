@@ -74,7 +74,7 @@ export function AnalyticsView({ onSourcesUpdated }: AnalyticsViewProps) {
     );
   }
 
-  const { deliverability, sourceRoi, sources, recentReplies, warmup } = data;
+  const { deliverability, sourceRoi, sources, recentReplies, recentFailures, warmup } = data;
   const bounceDanger = deliverability.bounceRatePct >= warmup.max_bounce_rate_pct;
   const bounceWarn =
     !bounceDanger && deliverability.bounceRatePct >= warmup.max_bounce_rate_pct * 0.65;
@@ -328,6 +328,36 @@ export function AnalyticsView({ onSourcesUpdated }: AnalyticsViewProps) {
           </table>
         </div>
       </div>
+
+      {/* Errores recientes de envío (si hubo fallos de Resend) */}
+      {recentFailures.length > 0 && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50/60 overflow-hidden shadow-2xs">
+          <div className="px-4 py-3 border-b border-rose-200 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-rose-900 flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-rose-600" />
+              Últimos Fallos de Envío ({recentFailures.length})
+            </h3>
+            <span className="text-[11px] text-rose-700 font-medium">
+              Detalle devuelto por Resend / servidor
+            </span>
+          </div>
+          <div className="divide-y divide-rose-100 bg-white">
+            {recentFailures.map((f) => (
+              <div key={f.id} className="px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono font-semibold text-slate-900">{f.lead_email}</span>
+                  <p className="text-rose-700 font-medium mt-0.5">
+                    {f.error_message || "Error desconocido"}
+                  </p>
+                </div>
+                <span className="text-[11px] text-slate-400">
+                  {new Date(f.sent_at).toLocaleString("es-AR")}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Bandeja de Últimas Respuestas Detectadas */}
       <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">

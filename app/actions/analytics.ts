@@ -72,11 +72,20 @@ export interface SourceWithStats extends LeadSource {
   inSequenceLeads: number;
 }
 
+export interface FailedOutreachItem {
+  id: string;
+  lead_email: string;
+  subject: string | null;
+  error_message: string | null;
+  sent_at: string;
+}
+
 export interface AnalyticsDashboardData {
   deliverability: DeliverabilityMetrics;
   sourceRoi: SourceRoiRow[];
   sources: SourceWithStats[];
   recentReplies: LeadReplyItem[];
+  recentFailures: FailedOutreachItem[];
   warmup: WarmupSettingsSummary;
 }
 
@@ -104,7 +113,7 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
 
   try {
     await requireAuth();
-    const [logsRes, sourcesRes, leadsRes, repliesRes, warmupRes] = await Promise.all([
+    const [logsRes, sourcesRes, leadsRes, repliesRes, failuresRes, warmupRes] = await Promise.all([
       query<{
         status: string;
         delivered_at: string | null;
@@ -131,6 +140,14 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
          LEFT JOIN companies c ON c.id = l.company_id
          ORDER BY lr.received_at DESC
          LIMIT 20`
+      ),
+      query<FailedOutreachItem>(
+        `SELECT ol.id, COALESCE(l.email, 'desconocido') AS lead_email, ol.subject, ol.error_message, ol.sent_at
+         FROM outreach_logs ol
+         LEFT JOIN leads l ON l.id = ol.lead_id
+         WHERE ol.channel = 'email' AND ol.status = 'failed'
+         ORDER BY ol.sent_at DESC
+         LIMIT 15`
       ),
       query("SELECT * FROM domain_warmup_settings LIMIT 1"),
     ]);
@@ -216,12 +233,18 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
     });
 
     const recentReplies = repliesRes.rows;
+    const recentFailures = failuresRes.rows;
 
     const w = warmupRes.rows[0];
+    const resolvedSender =
+      w?.sender_email && w.sender_email !== "info@latincoming.com"
+        ? w.sender_email
+        : process.env.RESEND_FROM_EMAIL || w?.sender_email || defaultWarmup.sender_email;
+
     const warmup: WarmupSettingsSummary = w
       ? {
           id: w.id,
-          sender_email: w.sender_email,
+          sender_email: resolvedSender,
           current_daily_limit: w.current_daily_limit,
           target_daily_limit: w.target_daily_limit,
           min_delay_seconds: w.min_delay_seconds,
@@ -244,6 +267,7 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
       sourceRoi,
       sources,
       recentReplies,
+      recentFailures,
       warmup,
     };
   } catch (err) {
@@ -264,12 +288,14 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
       sourceRoi: [],
       sources: [],
       recentReplies: [],
+      recentFailures: [],
       warmup: defaultWarmup,
     };
   }
 }
 
 export async function updateWarmupControls(params: {
+  senderEmail?: string;
   dailyLimit?: number;
   isPaused?: boolean;
   activeDays?: number[];
@@ -283,7 +309,8 @@ export async function updateWarmupControls(params: {
 }): Promise<{ success: boolean; error?: string }> {
   try {
     await requireAuth(["admin", "operator"]);
-    const senderEmail = process.env.RESEND_FROM_EMAIL || "info@latincoming.com";
+    const defaultSender = process.env.RESEND_FROM_EMAIL || "info@latincoming.com";
+    const safeSender = params.senderEmail?.trim() || undefined;
     const { rows: existingRows } = await query<{ id: string }>(
       "SELECT id FROM domain_warmup_settings LIMIT 1"
     );
@@ -321,19 +348,21 @@ export async function updateWarmupControls(params: {
     if (existing?.id) {
       await query(
         `UPDATE domain_warmup_settings
-         SET current_daily_limit = COALESCE($1, current_daily_limit),
-             is_paused = COALESCE($2, is_paused),
-             active_days = COALESCE($3::int[], active_days),
-             send_window_start = COALESCE($4, send_window_start),
-             send_window_end = COALESCE($5, send_window_end),
-             batch_size = COALESCE($6, batch_size),
-             min_interval_minutes = COALESCE($7, min_interval_minutes),
-             min_delay_seconds = COALESCE($8, min_delay_seconds),
-             max_delay_seconds = COALESCE($9, max_delay_seconds),
-             max_bounce_rate_pct = COALESCE($10, max_bounce_rate_pct),
+         SET sender_email = COALESCE($1, sender_email),
+             current_daily_limit = COALESCE($2, current_daily_limit),
+             is_paused = COALESCE($3, is_paused),
+             active_days = COALESCE($4::int[], active_days),
+             send_window_start = COALESCE($5, send_window_start),
+             send_window_end = COALESCE($6, send_window_end),
+             batch_size = COALESCE($7, batch_size),
+             min_interval_minutes = COALESCE($8, min_interval_minutes),
+             min_delay_seconds = COALESCE($9, min_delay_seconds),
+             max_delay_seconds = COALESCE($10, max_delay_seconds),
+             max_bounce_rate_pct = COALESCE($11, max_bounce_rate_pct),
              updated_at = now()
-         WHERE id = $11`,
+         WHERE id = $12`,
         [
+          safeSender ?? null,
           safeLimit ?? null,
           params.isPaused ?? null,
           safeDays ?? null,
@@ -356,7 +385,7 @@ export async function updateWarmupControls(params: {
          )
          VALUES ($1, $2, 30, $3, $4::int[], $5, $6, $7, $8, $9, $10, $11)`,
         [
-          senderEmail,
+          safeSender || defaultSender,
           safeLimit ?? 15,
           params.isPaused ?? false,
           safeDays && safeDays.length > 0 ? safeDays : [1, 2, 3, 4, 5],
@@ -380,12 +409,13 @@ export async function updateWarmupControls(params: {
 export async function triggerOutreachBatchAction(options: {
   dryRun?: boolean;
   force?: boolean;
+  skipDelay?: boolean;
 }): Promise<{ success: boolean; summary?: any; error?: string }> {
   try {
     await requireAuth(["admin", "operator"]);
     const summary = await runOutreachBatch({
       dryRun: Boolean(options.dryRun),
-      skipDelay: Boolean(options.dryRun),
+      skipDelay: Boolean(options.dryRun) || Boolean(options.skipDelay),
       force: Boolean(options.force),
     });
     return { success: true, summary };

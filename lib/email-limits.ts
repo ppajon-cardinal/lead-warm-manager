@@ -62,7 +62,7 @@ export async function checkDailyEmailQuota(
     const { rows } = await query<{ count: number }>(
       `SELECT COUNT(*)::int AS count
        FROM outreach_logs
-       WHERE channel = 'email' AND sent_at >= $1`,
+       WHERE channel = 'email' AND status != 'failed' AND sent_at >= $1`,
       [twentyFourHoursAgo]
     );
 

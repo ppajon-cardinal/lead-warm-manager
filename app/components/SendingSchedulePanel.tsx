@@ -73,6 +73,7 @@ export function SendingSchedulePanel({
   }, []);
 
   // Estado editable global
+  const [senderEmail, setSenderEmail] = useState(warmup.sender_email);
   const [globalDays, setGlobalDays] = useState<number[]>(warmup.active_days);
   const [globalStart, setGlobalStart] = useState(warmup.send_window_start);
   const [globalEnd, setGlobalEnd] = useState(warmup.send_window_end);
@@ -83,6 +84,7 @@ export function SendingSchedulePanel({
   const [maxDelay, setMaxDelay] = useState(warmup.max_delay_seconds);
   const [maxBounce, setMaxBounce] = useState(warmup.max_bounce_rate_pct);
   const [isSavingGlobal, setIsSavingGlobal] = useState(false);
+  const [testSkipDelay, setTestSkipDelay] = useState(false);
 
   // Estado editable por base
   const [baseDrafts, setBaseDrafts] = useState<
@@ -117,6 +119,7 @@ export function SendingSchedulePanel({
   const [copiedCron, setCopiedCron] = useState(false);
 
   useEffect(() => {
+    setSenderEmail(warmup.sender_email);
     setGlobalDays(warmup.active_days);
     setGlobalStart(warmup.send_window_start);
     setGlobalEnd(warmup.send_window_end);
@@ -149,6 +152,7 @@ export function SendingSchedulePanel({
     setIsSavingGlobal(true);
     setFeedback(null);
     const res = await updateWarmupControls({
+      senderEmail,
       dailyLimit,
       activeDays: globalDays,
       sendWindowStart: globalStart,
@@ -244,7 +248,11 @@ export function SendingSchedulePanel({
     }
     setIsRunningBatch(true);
     setBatchOutput(null);
-    const res = await triggerOutreachBatchAction({ dryRun, force });
+    const res = await triggerOutreachBatchAction({
+      dryRun,
+      force,
+      skipDelay: dryRun ? true : testSkipDelay,
+    });
     setIsRunningBatch(false);
     if (res.success) {
       setBatchOutput(res.summary);
@@ -304,7 +312,17 @@ export function SendingSchedulePanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5">
+            <input
+              type="checkbox"
+              checked={testSkipDelay}
+              onChange={(e) => setTestSkipDelay(e.target.checked)}
+              className="rounded border-slate-300 text-indigo-600"
+            />
+            <span>Sin espera entre mails (prueba rápida)</span>
+          </label>
+
           <button
             disabled={isRunningBatch}
             onClick={() => handleRunBatch(true, false)}
@@ -412,8 +430,21 @@ export function SendingSchedulePanel({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Días y Horarios */}
+          {/* Remitente, Días y Horarios */}
           <div className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/70 p-4">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Remitente Resend (From — debe usar dominio verificado)
+              </label>
+              <input
+                type="text"
+                value={senderEmail}
+                onChange={(e) => setSenderEmail(e.target.value)}
+                placeholder='Santiago <santiago@tripssouthamerica.com>'
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900"
+              />
+            </div>
+
             <div>
               <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
                 Días hábiles de envío (ART)
