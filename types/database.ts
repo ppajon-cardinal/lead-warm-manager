@@ -297,3 +297,27 @@ export interface LeadFormData {
   source_id?: string;
   cadence_id?: string;
 }
+
+export type UserRole = 'admin' | 'operator' | 'viewer';
+
+export interface UserAccount {
+  id: string;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  is_active: boolean;
+  last_login_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccessAuditLog {
+  id: string;
+  user_id: string | null;
+  actor_email: string;
+  action: string;
+  target_email: string | null;
+  details: string | null;
+  ip_address: string | null;
+  created_at: string;
+}

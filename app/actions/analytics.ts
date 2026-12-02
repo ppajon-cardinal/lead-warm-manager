@@ -1,6 +1,7 @@
 "use server";
 
 import { query } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 
 export interface DeliverabilityMetrics {
   totalSent: number;
@@ -82,6 +83,7 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
   };
 
   try {
+    await requireAuth();
     const [logsRes, sourcesRes, leadsRes, repliesRes, warmupRes] = await Promise.all([
       query<{
         status: string;
@@ -230,6 +232,7 @@ export async function updateWarmupControls(params: {
   isPaused?: boolean;
 }): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     const senderEmail = process.env.RESEND_FROM_EMAIL || "info@latincoming.com";
     const { rows: existingRows } = await query<{ id: string }>(
       "SELECT id FROM domain_warmup_settings LIMIT 1"

@@ -18,6 +18,7 @@ Esta guía deja **Lead Warm Manager** corriendo en producción en tu servidor **
    - `001_initial_schema.sql`
    - `002_multisource_depuration_roi.sql`
    - `003_outreach_tracking_and_replies.sql`
+   - `004_auth_and_access_control.sql`
 
 ---
 
@@ -43,6 +44,11 @@ RESEND_WEBHOOK_SECRET=whsec_...
 CRON_SECRET=tu-secreto-cron-largo
 INBOUND_WEBHOOK_SECRET=tu-secreto-respuestas-largo
 UNSUBSCRIBE_SECRET=tu-secreto-bajas-largo
+AUTH_SECRET=tu-secreto-sesion-largo
+
+# Opcional: admin inicial automático (si no se define, se crea desde /login la primera vez)
+# ADMIN_EMAIL=admin@tu-dominio.com
+# ADMIN_PASSWORD=clave-inicial-segura
 
 # Warmup conservador (≤ 30 emails/día)
 MAX_DAILY_EMAILS=30
@@ -62,6 +68,7 @@ Dentro del recurso en Coolify → pestaña **Scheduled Tasks** → **Add Schedul
 
 - **Name:** `Process Outreach Cadences`
 - **Frequency:** `0 9-14 * * 1-5` *(Lunes a Viernes, 1 tanda por hora de 9 a 14 → 6 tandas × 5 emails = máx. 30/día)*
+- **Timeout:** `600` segundos *(cada tanda de 5 emails con delays aleatorios de 45–120s puede tardar hasta ~8 minutos)*
 - **Command:**
 ```sh
 wget -qO- --header="Authorization: Bearer $CRON_SECRET" "http://127.0.0.1:3000/api/cron/process-cadences?batchSize=5"

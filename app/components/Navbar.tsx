@@ -9,9 +9,18 @@ import {
   Workflow,
   ShieldCheck,
   BarChart3,
+  Shield,
+  LogOut,
 } from "lucide-react";
+import { type AuthUser } from "@/lib/session";
 
-export type NavTab = "kanban" | "importer" | "resources" | "cadences" | "analytics";
+export type NavTab =
+  | "kanban"
+  | "importer"
+  | "resources"
+  | "cadences"
+  | "analytics"
+  | "access";
 
 interface NavbarProps {
   activeTab: NavTab;
@@ -20,9 +29,17 @@ interface NavbarProps {
     emailsSentToday: number;
     dailyLimit: number;
   };
+  currentUser?: AuthUser | null;
+  onLogout?: () => void;
 }
 
-export function Navbar({ activeTab, setActiveTab, quota }: NavbarProps) {
+export function Navbar({
+  activeTab,
+  setActiveTab,
+  quota,
+  currentUser,
+  onLogout,
+}: NavbarProps) {
   const sent = quota?.emailsSentToday ?? 0;
   const limit = quota?.dailyLimit ?? 30;
   const percentage = Math.min(100, Math.round((sent / limit) * 100));
@@ -112,10 +129,24 @@ export function Navbar({ activeTab, setActiveTab, quota }: NavbarProps) {
               <BarChart3 className="h-4 w-4" />
               <span>Métricas & ROI</span>
             </button>
+
+            {currentUser?.role === "admin" && (
+              <button
+                onClick={() => setActiveTab("access")}
+                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                  activeTab === "access"
+                    ? "bg-white text-indigo-600 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Shield className="h-4 w-4" />
+                <span>Control de Acceso</span>
+              </button>
+            )}
           </nav>
 
-          {/* Domain Warmup Status */}
-          <div className="hidden md:flex items-center gap-3">
+          {/* Domain Warmup Status & User Session */}
+          <div className="hidden md:flex items-center gap-2.5">
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 flex items-center gap-2.5">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
               <div>
@@ -133,6 +164,32 @@ export function Navbar({ activeTab, setActiveTab, quota }: NavbarProps) {
                 </div>
               </div>
             </div>
+
+            {currentUser && (
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5">
+                <div className="text-right leading-tight">
+                  <p className="text-[11px] font-semibold text-slate-800 max-w-[120px] truncate">
+                    {currentUser.full_name}
+                  </p>
+                  <p className="text-[10px] text-slate-500 uppercase font-medium">
+                    {currentUser.role === "admin"
+                      ? "Admin"
+                      : currentUser.role === "operator"
+                        ? "Operador"
+                        : "Lectura"}
+                  </p>
+                </div>
+                {onLogout && (
+                  <button
+                    onClick={onLogout}
+                    title="Cerrar sesión"
+                    className="rounded-lg p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                  >
+                    <LogOut className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

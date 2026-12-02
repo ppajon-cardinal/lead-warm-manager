@@ -1,13 +1,17 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { Navbar, type NavTab } from "@/app/components/Navbar";
 import { KanbanBoard } from "@/app/components/KanbanBoard";
 import { CsvUploader } from "@/app/components/CsvUploader";
 import { ResourcesView } from "@/app/components/ResourcesView";
 import { CadencesView } from "@/app/components/CadencesView";
 import { AnalyticsView } from "@/app/components/AnalyticsView";
+import { AccessControlView } from "@/app/components/AccessControlView";
 import { LeadModal } from "@/app/components/LeadModal";
+import { getCurrentUserAction } from "@/app/actions/access";
+import { type AuthUser } from "@/lib/session";
 import {
   getLeads,
   updateLeadStatus,
@@ -46,7 +50,9 @@ import {
 } from "lucide-react";
 
 export default function HomePage() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<NavTab>("kanban");
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
@@ -71,6 +77,13 @@ export default function HomePage() {
   const loadData = useCallback(async () => {
     setIsLoading(true);
     try {
+      const user = await getCurrentUserAction();
+      if (!user) {
+        router.replace("/login");
+        return;
+      }
+      setCurrentUser(user);
+
       const [leadsData, resData, cadData, srcData, statsData] = await Promise.all([
         getLeads(),
         getResources(),
@@ -89,7 +102,13 @@ export default function HomePage() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [router]);
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.replace("/login");
+    router.refresh();
+  };
 
   useEffect(() => {
     loadData();
@@ -204,7 +223,13 @@ export default function HomePage() {
 
   return (
     <div className="h-screen max-h-screen bg-slate-50 flex flex-col overflow-hidden">
-      <Navbar activeTab={activeTab} setActiveTab={setActiveTab} quota={stats?.quota} />
+      <Navbar
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        quota={stats?.quota}
+        currentUser={currentUser}
+        onLogout={handleLogout}
+      />
 
       <main className="flex-1 mx-auto w-full max-w-[1750px] px-3 py-2.5 sm:px-4 lg:px-6 flex flex-col min-h-0 space-y-2">
         {/* KPI Bar Resumen Compacto */}
@@ -339,6 +364,10 @@ export default function HomePage() {
             )}
 
             {activeTab === "analytics" && <AnalyticsView />}
+
+            {activeTab === "access" && currentUser?.role === "admin" && (
+              <AccessControlView currentUser={currentUser} />
+            )}
           </div>
         )}
 

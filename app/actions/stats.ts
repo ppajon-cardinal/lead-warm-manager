@@ -1,11 +1,13 @@
 "use server";
 
 import { query } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 import { checkDailyEmailQuota } from "@/lib/email-limits";
 import { type DashboardStats } from "@/types/database";
 
 export async function getDashboardStats(): Promise<DashboardStats> {
   try {
+    await requireAuth();
     const [leadStatsRes, countsRes, quotaRes] = await Promise.all([
       query<{
         total_leads: number;

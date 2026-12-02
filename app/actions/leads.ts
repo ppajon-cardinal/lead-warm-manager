@@ -1,6 +1,7 @@
 "use server";
 
 import { query, withTransaction } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 import { type ValidatedLead } from "@/lib/csv-importer";
 import { verifyEmailsBatchMx } from "@/lib/email-validator";
 import {
@@ -44,6 +45,7 @@ export async function importLeadsBatch(
   options: ImportBatchOptions = {}
 ): Promise<ImportBatchResult> {
   try {
+    await requireAuth(["admin", "operator"]);
     if (!leads || leads.length === 0) {
       return {
         success: true,
@@ -364,6 +366,7 @@ export async function getLeads(filters?: {
   search?: string;
 }): Promise<Lead[]> {
   try {
+    await requireAuth();
     const conditions: string[] = [];
     const params: any[] = [];
 
@@ -478,6 +481,7 @@ export async function updateLeadStatus(
   newStatus: LeadStatus
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     await query(
       "UPDATE leads SET status = $1, updated_at = now() WHERE id = $2",
       [newStatus, leadId]
@@ -514,6 +518,7 @@ export async function enrollLeadInSequence(
   cadenceId: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     await withTransaction(async (client) => {
       await client.query(
         `INSERT INTO cadence_enrollments (lead_id, cadence_id, current_step_order, status, next_run_at)
@@ -546,6 +551,7 @@ export async function bulkEnrollLeadsInSequence(
   cadenceId: string
 ): Promise<{ success: boolean; enrolledCount: number; skippedCount: number; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     if (!leadIds.length || !cadenceId) {
       return { success: false, enrolledCount: 0, skippedCount: 0, error: "Selección vacía." };
     }
@@ -622,6 +628,7 @@ export async function bulkUpdateLeadStatus(
   newStatus: LeadStatus
 ): Promise<{ success: boolean; updatedCount: number; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     if (!leadIds.length) return { success: true, updatedCount: 0 };
 
     await withTransaction(async (client) => {
@@ -659,6 +666,7 @@ export async function bulkDeleteLeads(
   leadIds: string[]
 ): Promise<{ success: boolean; deletedCount: number; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     if (!leadIds.length) return { success: true, deletedCount: 0 };
 
     for (const idChunk of chunkArray(leadIds, CHUNK_SIZE)) {
@@ -679,6 +687,7 @@ export async function bulkSuppressLeads(
   reason: SuppressionReason
 ): Promise<{ success: boolean; suppressedCount: number; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     if (!leadIds.length) return { success: true, suppressedCount: 0 };
 
     const { rows: leadsData } = await query<{ id: string; email: string }>(
@@ -741,6 +750,7 @@ export async function advanceLeadStep(
   newStepOrder: number
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     await query(
       `UPDATE cadence_enrollments
        SET current_step_order = $1, last_contacted_at = now(), updated_at = now()
@@ -755,6 +765,7 @@ export async function advanceLeadStep(
 
 export async function deleteLead(leadId: string): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     await query("DELETE FROM leads WHERE id = $1", [leadId]);
     return { success: true };
   } catch (err: any) {
@@ -766,6 +777,7 @@ export async function createLead(
   formData: LeadFormData
 ): Promise<{ success: boolean; data?: Lead; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     const email = formData.email?.trim().toLowerCase();
     if (!email) {
       return { success: false, error: "El correo electrónico es obligatorio." };
@@ -856,6 +868,7 @@ export async function updateLead(
   formData: LeadFormData
 ): Promise<{ success: boolean; data?: Lead; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     const email = formData.email?.trim().toLowerCase();
     if (!email) {
       return { success: false, error: "El correo electrónico es obligatorio." };

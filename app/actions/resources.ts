@@ -1,10 +1,12 @@
 "use server";
 
 import { query } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 import { type Resource, type CreateResourceInput } from "@/types/database";
 
 export async function getResources(): Promise<Resource[]> {
   try {
+    await requireAuth();
     const { rows } = await query<Resource>(
       "SELECT * FROM resources ORDER BY created_at DESC"
     );
@@ -19,6 +21,7 @@ export async function createResource(
   input: CreateResourceInput
 ): Promise<{ success: boolean; data?: Resource; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     if (!input.title || !input.resource_url || !input.category) {
       return { success: false, error: "Título, URL y categoría son campos obligatorios." };
     }
@@ -43,6 +46,7 @@ export async function createResource(
 
 export async function deleteResource(id: string): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     await query("DELETE FROM resources WHERE id = $1", [id]);
     return { success: true };
   } catch (err: any) {

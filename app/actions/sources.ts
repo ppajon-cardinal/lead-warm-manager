@@ -1,10 +1,12 @@
 "use server";
 
 import { query } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 import { type LeadSource, type ImportBatch } from "@/types/database";
 
 export async function getLeadSources(): Promise<LeadSource[]> {
   try {
+    await requireAuth();
     const { rows } = await query<LeadSource>(
       "SELECT * FROM lead_sources ORDER BY name ASC"
     );
@@ -21,6 +23,7 @@ export async function createLeadSource(input: {
   annual_cost_usd?: number;
 }): Promise<{ success: boolean; data?: LeadSource; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     const name = input.name?.trim();
     if (!name) {
       return { success: false, error: "El nombre de la fuente es obligatorio." };
@@ -48,6 +51,7 @@ export async function createLeadSource(input: {
 
 export async function getImportBatches(): Promise<ImportBatch[]> {
   try {
+    await requireAuth();
     const { rows } = await query<ImportBatch>(
       `SELECT ib.*,
               CASE WHEN ls.id IS NOT NULL THEN to_jsonb(ls.*) ELSE NULL END AS source

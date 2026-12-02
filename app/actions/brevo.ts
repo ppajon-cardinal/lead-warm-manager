@@ -1,6 +1,7 @@
 "use server";
 
 import { query } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 import {
   fetchBrevoLists,
   upsertBrevoContact,
@@ -14,6 +15,7 @@ export async function getBrevoStatusAndLists(): Promise<{
   lists: BrevoList[];
   error?: string;
 }> {
+  await requireAuth();
   const configured = isBrevoConfigured();
   const defaultListRaw = process.env.BREVO_DEFAULT_LIST_ID;
   const defaultListId = defaultListRaw ? parseInt(defaultListRaw, 10) || null : null;
@@ -53,6 +55,17 @@ export async function syncLeadsToBrevo(
   leadIds: string[],
   listId: number
 ): Promise<SyncBrevoResult> {
+  try {
+    await requireAuth(["admin", "operator"]);
+  } catch (err: any) {
+    return {
+      success: false,
+      syncedCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      errors: [err?.message || "No autorizado."],
+    };
+  }
   if (!isBrevoConfigured()) {
     return {
       success: false,

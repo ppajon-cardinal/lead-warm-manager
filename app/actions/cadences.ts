@@ -1,6 +1,7 @@
 "use server";
 
 import { query, withTransaction } from "@/lib/db";
+import { requireAuth } from "@/lib/auth";
 import {
   type Cadence,
   type CadenceStep,
@@ -9,6 +10,7 @@ import {
 
 export async function getCadences(): Promise<Cadence[]> {
   try {
+    await requireAuth();
     const [cadencesRes, stepsRes] = await Promise.all([
       query<Cadence>("SELECT * FROM cadences ORDER BY created_at DESC"),
       query<CadenceStep>(
@@ -41,6 +43,7 @@ export async function createCadenceWithSteps(
   input: CreateCadenceInput
 ): Promise<{ success: boolean; cadenceId?: string; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     if (!input.name || input.name.trim().length === 0) {
       return { success: false, error: "El nombre de la cadencia es obligatorio." };
     }
@@ -90,6 +93,7 @@ export async function updateCadenceWithSteps(
   input: CreateCadenceInput
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     if (!input.name || input.name.trim().length === 0) {
       return { success: false, error: "El nombre de la secuencia es obligatorio." };
     }
@@ -149,6 +153,7 @@ export async function toggleCadenceStatus(
   isActive: boolean
 ): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     await query(
       "UPDATE cadences SET is_active = $1, updated_at = now() WHERE id = $2",
       [isActive, id]
@@ -161,6 +166,7 @@ export async function toggleCadenceStatus(
 
 export async function deleteCadence(id: string): Promise<{ success: boolean; error?: string }> {
   try {
+    await requireAuth(["admin", "operator"]);
     await query("DELETE FROM cadences WHERE id = $1", [id]);
     return { success: true };
   } catch (err: any) {
