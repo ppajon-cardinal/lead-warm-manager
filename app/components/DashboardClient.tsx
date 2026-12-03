@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from "react";
 import { Navbar, type NavTab } from "@/app/components/Navbar";
+import { TodayView } from "@/app/components/TodayView";
 import { KanbanBoard } from "@/app/components/KanbanBoard";
 import { CsvUploader } from "@/app/components/CsvUploader";
 import { ResourcesView } from "@/app/components/ResourcesView";
@@ -56,7 +57,7 @@ interface DashboardClientProps {
 }
 
 export function DashboardClient({ initialUser, initialBuildId }: DashboardClientProps) {
-  const [activeTab, setActiveTab] = useState<NavTab>("kanban");
+  const [activeTab, setActiveTab] = useState<NavTab>("today");
   const [selectedReplyLeadId, setSelectedReplyLeadId] = useState<string | null>(null);
   const [currentUser] = useState<AuthUser>(initialUser);
 
@@ -131,7 +132,7 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
 
   const handleTabChange = (nextTab: NavTab) => {
     setActiveTab(nextTab);
-    if (nextTab === "kanban") {
+    if (nextTab === "kanban" || nextTab === "today") {
       refreshSilently();
     }
   };
@@ -257,8 +258,16 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
     loadData();
   };
 
+  const isTodayTab = activeTab === "today";
+
   return (
-    <div className="h-screen max-h-screen bg-slate-50 flex flex-col overflow-hidden">
+    <div
+      className={
+        isTodayTab
+          ? "flex flex-col lg:flex-row gap-4 min-h-screen p-4"
+          : "flex flex-col lg:flex-row gap-4 min-h-screen lg:h-screen lg:max-h-screen lg:overflow-hidden p-4"
+      }
+    >
       <Navbar
         activeTab={activeTab}
         setActiveTab={handleTabChange}
@@ -268,169 +277,183 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
         onLogout={handleLogout}
       />
 
-      <main className="flex-1 mx-auto w-full max-w-[1750px] px-3 py-2.5 sm:px-4 lg:px-6 flex flex-col min-h-0 space-y-2">
-        {/* KPI Bar Resumen Compacto */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 shrink-0">
-          <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
-            <div>
-              <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
-                Total Contactos
-              </span>
-              <p className="text-base font-bold text-slate-900 leading-tight">
-                {stats?.totalLeads ?? 0}
-              </p>
+      {isTodayTab ? (
+        <main className="flex-1 min-w-0 p-4 lg:pl-2">
+          <TodayView
+            currentUser={currentUser}
+            stats={stats}
+            leads={leads}
+            onNavigate={handleTabChange}
+            onOpenConversation={handleOpenConversation}
+            onStatsChanged={refreshSilently}
+          />
+        </main>
+      ) : (
+        <main className="flex-1 min-w-0 min-h-0 flex flex-col space-y-2 overflow-hidden">
+          {/* KPI Bar Resumen Compacto para las vistas existentes aún no rediseñadas */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 shrink-0">
+            <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
+              <div>
+                <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Total Contactos
+                </span>
+                <p className="text-base font-bold text-slate-900 leading-tight">
+                  {stats?.totalLeads ?? 0}
+                </p>
+              </div>
+              <div className="rounded-md bg-indigo-50 p-1.5 text-indigo-600">
+                <Users className="h-3.5 w-3.5" />
+              </div>
             </div>
-            <div className="rounded-md bg-indigo-50 p-1.5 text-indigo-600">
-              <Users className="h-3.5 w-3.5" />
+
+            <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
+              <div>
+                <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
+                  En Calentamiento
+                </span>
+                <p className="text-base font-bold text-amber-600 leading-tight">
+                  {stats?.inSequence ?? 0}
+                </p>
+              </div>
+              <div className="rounded-md bg-amber-50 p-1.5 text-amber-600">
+                <Flame className="h-3.5 w-3.5" />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
+              <div>
+                <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Respondieron
+                </span>
+                <p className="text-base font-bold text-blue-600 leading-tight">
+                  {stats?.replied ?? 0}
+                </p>
+              </div>
+              <div className="rounded-md bg-blue-50 p-1.5 text-blue-600">
+                <MessageSquare className="h-3.5 w-3.5" />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
+              <div>
+                <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Derivados / Brevo
+                </span>
+                <p className="text-base font-bold text-purple-600 leading-tight">
+                  {(stats?.assignedToSales ?? 0) + (stats?.addedToMaster ?? 0)}
+                </p>
+              </div>
+              <div className="rounded-md bg-purple-50 p-1.5 text-purple-600">
+                <UserCheck className="h-3.5 w-3.5" />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
+              <div>
+                <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Agencias Emisivas
+                </span>
+                <p className="text-base font-bold text-slate-900 leading-tight">
+                  {stats?.totalCompanies ?? 0}
+                </p>
+              </div>
+              <div className="rounded-md bg-slate-100 p-1.5 text-slate-600">
+                <Building2 className="h-3.5 w-3.5" />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
+              <div>
+                <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
+                  Secuencias Activas
+                </span>
+                <p className="text-base font-bold text-slate-900 leading-tight">
+                  {stats?.totalCadences ?? 0}
+                </p>
+              </div>
+              <div className="rounded-md bg-emerald-50 p-1.5 text-emerald-600">
+                <Workflow className="h-3.5 w-3.5" />
+              </div>
             </div>
           </div>
 
-          <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
-            <div>
-              <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
-                En Calentamiento
-              </span>
-              <p className="text-base font-bold text-amber-600 leading-tight">
-                {stats?.inSequence ?? 0}
-              </p>
+          {isLoading && (
+            <div className="flex items-center justify-center gap-2 py-2 text-xs font-medium text-ink-muted shrink-0">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-ink" />
+              <span>Sincronizando con base de datos…</span>
             </div>
-            <div className="rounded-md bg-amber-50 p-1.5 text-amber-600">
-              <Flame className="h-3.5 w-3.5" />
+          )}
+
+          {!isLoading && (
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {activeTab === "kanban" && (
+                <KanbanBoard
+                  leads={leads}
+                  cadences={cadences}
+                  sources={sources}
+                  onStatusChange={handleStatusChange}
+                  onDelete={handleDeleteLead}
+                  onEdit={handleOpenEditLead}
+                  onNewLead={handleOpenCreateLead}
+                  onAdvanceStep={handleAdvanceStep}
+                  onEnrollInSequence={handleEnrollInSequence}
+                  onBulkEnroll={handleBulkEnroll}
+                  onBulkStatusChange={handleBulkStatusChange}
+                  onBulkAssignSource={handleBulkAssignSource}
+                  onBulkDelete={handleBulkDelete}
+                  onBulkSuppress={handleBulkSuppress}
+                  onOpenConversation={handleOpenConversation}
+                  onRefresh={loadData}
+                />
+              )}
+
+              {activeTab === "replies" && (
+                <RepliesInboxView
+                  initialLeadId={selectedReplyLeadId}
+                  onDataChanged={refreshSilently}
+                />
+              )}
+
+              {activeTab === "importer" && (
+                <CsvUploader sources={sources} onImportComplete={handleImportComplete} />
+              )}
+
+              {activeTab === "resources" && (
+                <ResourcesView resources={resources} onRefresh={loadData} />
+              )}
+
+              {activeTab === "cadences" && (
+                <CadencesView
+                  cadences={cadences}
+                  resources={resources}
+                  onRefresh={loadData}
+                />
+              )}
+
+              {activeTab === "analytics" && (
+                <AnalyticsView
+                  onSourcesUpdated={refreshSilently}
+                  onOpenConversation={handleOpenConversation}
+                />
+              )}
+
+              {activeTab === "access" && currentUser?.role === "admin" && (
+                <AccessControlView currentUser={currentUser} />
+              )}
             </div>
-          </div>
+          )}
+        </main>
+      )}
 
-          <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
-            <div>
-              <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
-                Respondieron
-              </span>
-              <p className="text-base font-bold text-blue-600 leading-tight">
-                {stats?.replied ?? 0}
-              </p>
-            </div>
-            <div className="rounded-md bg-blue-50 p-1.5 text-blue-600">
-              <MessageSquare className="h-3.5 w-3.5" />
-            </div>
-          </div>
+      <LeadModal
+        isOpen={isLeadModalOpen}
+        onClose={() => setIsLeadModalOpen(false)}
+        leadToEdit={leadToEdit}
+        cadences={cadences}
+        sources={sources}
+        onSave={handleSaveLead}
+      />
 
-          <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
-            <div>
-              <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
-                Derivados / Brevo
-              </span>
-              <p className="text-base font-bold text-purple-600 leading-tight">
-                {(stats?.assignedToSales ?? 0) + (stats?.addedToMaster ?? 0)}
-              </p>
-            </div>
-            <div className="rounded-md bg-purple-50 p-1.5 text-purple-600">
-              <UserCheck className="h-3.5 w-3.5" />
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
-            <div>
-              <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
-                Agencias Emisivas
-              </span>
-              <p className="text-base font-bold text-slate-900 leading-tight">
-                {stats?.totalCompanies ?? 0}
-              </p>
-            </div>
-            <div className="rounded-md bg-slate-100 p-1.5 text-slate-600">
-              <Building2 className="h-3.5 w-3.5" />
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 shadow-2xs flex items-center justify-between">
-            <div>
-              <span className="text-[9px] font-semibold text-slate-500 uppercase tracking-wider">
-                Secuencias Activas
-              </span>
-              <p className="text-base font-bold text-slate-900 leading-tight">
-                {stats?.totalCadences ?? 0}
-              </p>
-            </div>
-            <div className="rounded-md bg-emerald-50 p-1.5 text-emerald-600">
-              <Workflow className="h-3.5 w-3.5" />
-            </div>
-          </div>
-        </div>
-
-        {isLoading && (
-          <div className="flex items-center justify-center gap-2 py-2 text-xs font-medium text-slate-500 shrink-0">
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-600" />
-            <span>Sincronizando con base de datos...</span>
-          </div>
-        )}
-
-        {!isLoading && (
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            {activeTab === "kanban" && (
-              <KanbanBoard
-                leads={leads}
-                cadences={cadences}
-                sources={sources}
-                onStatusChange={handleStatusChange}
-                onDelete={handleDeleteLead}
-                onEdit={handleOpenEditLead}
-                onNewLead={handleOpenCreateLead}
-                onAdvanceStep={handleAdvanceStep}
-                onEnrollInSequence={handleEnrollInSequence}
-                onBulkEnroll={handleBulkEnroll}
-                onBulkStatusChange={handleBulkStatusChange}
-                onBulkAssignSource={handleBulkAssignSource}
-                onBulkDelete={handleBulkDelete}
-                onBulkSuppress={handleBulkSuppress}
-                onOpenConversation={handleOpenConversation}
-                onRefresh={loadData}
-              />
-            )}
-
-            {activeTab === "replies" && (
-              <RepliesInboxView
-                initialLeadId={selectedReplyLeadId}
-                onDataChanged={refreshSilently}
-              />
-            )}
-
-            {activeTab === "importer" && (
-              <CsvUploader sources={sources} onImportComplete={handleImportComplete} />
-            )}
-
-            {activeTab === "resources" && (
-              <ResourcesView resources={resources} onRefresh={loadData} />
-            )}
-
-            {activeTab === "cadences" && (
-              <CadencesView
-                cadences={cadences}
-                resources={resources}
-                onRefresh={loadData}
-              />
-            )}
-
-            {activeTab === "analytics" && (
-              <AnalyticsView
-                onSourcesUpdated={refreshSilently}
-                onOpenConversation={handleOpenConversation}
-              />
-            )}
-
-            {activeTab === "access" && currentUser?.role === "admin" && (
-              <AccessControlView currentUser={currentUser} />
-            )}
-          </div>
-        )}
-
-        <LeadModal
-          isOpen={isLeadModalOpen}
-          onClose={() => setIsLeadModalOpen(false)}
-          leadToEdit={leadToEdit}
-          cadences={cadences}
-          sources={sources}
-          onSave={handleSaveLead}
-        />
-      </main>
       <VersionWatcher initialVersion={initialBuildId} />
     </div>
   );

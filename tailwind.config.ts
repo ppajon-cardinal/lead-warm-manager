@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import cardinalBosque from "./docs/design-handoff/design-system/tailwind.theme.snippet";
 
 const config: Config = {
   content: [
@@ -9,12 +10,19 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      ...cardinalBosque,
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
+        ...cardinalBosque.colors,
+        background: "var(--bg)",
+        foreground: "var(--ink)",
+      },
+      borderRadius: {
+        ...cardinalBosque.borderRadius,
+        full: "var(--radius-full)",
       },
     },
   },
   plugins: [],
 };
+
 export default config;

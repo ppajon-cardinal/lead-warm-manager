@@ -1,14 +1,141 @@
+@import "../docs/design-handoff/design-system/tokens.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --background: var(--bg);
+  --foreground: var(--ink);
 }
 
 body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  color: var(--ink);
+  background-color: var(--bg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.aurora {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(520px 420px at 8% 6%, var(--aurora-sand), transparent 70%),
+    radial-gradient(640px 520px at 92% 10%, var(--aurora-lime), transparent 70%),
+    radial-gradient(560px 460px at 70% 96%, var(--aurora-olive), transparent 70%);
+  background-attachment: fixed;
+}
+
+.glass {
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(140%);
+  backdrop-filter: blur(var(--blur-md)) saturate(140%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+}
+
+.glass-strong {
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: blur(var(--blur-md)) saturate(140%);
+  backdrop-filter: blur(var(--blur-md)) saturate(140%);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+}
+
+.glass-dark {
+  background: var(--glass-dark);
+  color: var(--on-dark);
+  -webkit-backdrop-filter: blur(var(--blur-lg)) saturate(140%);
+  backdrop-filter: blur(var(--blur-lg)) saturate(140%);
+  border: 1px solid color-mix(in srgb, var(--on-dark) 18%, transparent);
+  box-shadow: var(--shadow-md);
+}
+
+.type-overline {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.progress-track {
+  background-color: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.glass-divider {
+  height: 1px;
+  background-color: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.sidebar-muted {
+  color: color-mix(in srgb, var(--on-dark) 82%, transparent);
+}
+
+.sidebar-nav-idle {
+  color: color-mix(in srgb, var(--on-dark) 92%, transparent);
+}
+
+.sidebar-nav-idle:hover {
+  background-color: color-mix(in srgb, var(--on-dark) 12%, transparent);
+}
+
+.sidebar-profile-card {
+  background-color: color-mix(in srgb, var(--on-dark) 10%, transparent);
+}
+
+/* grilla responsiva de tabla "Respuestas para atender" (apila debajo de 1100px, igual a hoy.html) */
+.replies-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 1.1fr) minmax(170px, 2fr) 100px 156px;
+  gap: var(--space-4);
+  align-items: center;
+}
+
+@media (max-width: 1100px) {
+  .replies-header {
+    display: none;
+  }
+  .replies-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    align-items: start;
+  }
+  .replies-actions {
+    flex-direction: row !important;
+    justify-content: flex-start !important;
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--glass-fill-strong);
+  }
+  .glass-dark {
+    background: var(--ink);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  .glass-strong {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .glass-dark {
+    background: var(--ink);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

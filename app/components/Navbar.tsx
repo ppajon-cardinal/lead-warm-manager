@@ -2,20 +2,23 @@
 
 import React from "react";
 import {
-  Globe,
-  Kanban,
-  FileSpreadsheet,
-  FolderArchive,
+  Leaf,
+  Sun,
+  SquareKanban,
+  MessageSquare,
+  Upload,
   Workflow,
-  ShieldCheck,
-  BarChart3,
+  LineChart,
+  Folder,
   Shield,
   LogOut,
-  MessageSquare,
 } from "lucide-react";
 import { type AuthUser } from "@/lib/session";
+import { cn } from "@/lib/utils";
+import { Badge, GlassPanel } from "@/app/components/ui";
 
 export type NavTab =
+  | "today"
   | "kanban"
   | "replies"
   | "importer"
@@ -36,184 +39,201 @@ interface NavbarProps {
   onLogout?: () => void;
 }
 
+function getInitials(fullName: string | undefined): string {
+  if (!fullName || !fullName.trim()) return "LM";
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function getRoleLabel(role: AuthUser["role"] | undefined): string {
+  if (role === "admin") return "Administrador";
+  if (role === "operator") return "Operador";
+  return "Lectura";
+}
+
 export function Navbar({
   activeTab,
   setActiveTab,
-  quota,
   repliedCount = 0,
   currentUser,
   onLogout,
 }: NavbarProps) {
-  const sent = quota?.emailsSentToday ?? 0;
-  const limit = quota?.dailyLimit ?? 30;
-  const percentage = Math.min(100, Math.round((sent / limit) * 100));
+  const prospeccionItems: Array<{
+    id: NavTab;
+    label: string;
+    icon: React.ReactNode;
+    counter?: number;
+  }> = [
+    {
+      id: "today",
+      label: "Hoy",
+      icon: <Sun className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />,
+    },
+    {
+      id: "kanban",
+      label: "Pipeline",
+      icon: (
+        <SquareKanban className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+      ),
+    },
+    {
+      id: "replies",
+      label: "Respuestas",
+      icon: (
+        <MessageSquare className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+      ),
+      counter: repliedCount,
+    },
+    {
+      id: "importer",
+      label: "Importar leads",
+      icon: <Upload className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />,
+    },
+  ];
+
+  const automatizacionItems: Array<{
+    id: NavTab;
+    label: string;
+    icon: React.ReactNode;
+    visible?: boolean;
+  }> = [
+    {
+      id: "cadences",
+      label: "Cadencias",
+      icon: <Workflow className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />,
+    },
+    {
+      id: "analytics",
+      label: "Analítica",
+      icon: (
+        <LineChart className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+      ),
+    },
+    {
+      id: "resources",
+      label: "Recursos",
+      icon: <Folder className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />,
+    },
+    {
+      id: "access",
+      label: "Accesos",
+      icon: <Shield className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />,
+      visible: !currentUser || currentUser.role === "admin",
+    },
+  ];
+
+  const renderNavButton = (item: {
+    id: NavTab;
+    label: string;
+    icon: React.ReactNode;
+    counter?: number;
+  }) => {
+    const isActive = activeTab === item.id;
+    const showCounter = typeof item.counter === "number" && item.counter > 0;
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => setActiveTab(item.id)}
+        aria-current={isActive ? "page" : undefined}
+        className={cn(
+          "flex items-center w-full h-[var(--control-lg)] lg:h-[var(--control-md)] px-[14px] rounded-full text-[14px] leading-[20px] cursor-pointer transition-colors duration-150",
+          "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+          showCounter ? "justify-between" : "gap-3",
+          isActive
+            ? "bg-brand text-on-brand font-semibold focus-visible:outline-focus-ring"
+            : "sidebar-nav-idle font-medium focus-visible:outline-on-dark"
+        )}
+      >
+        {showCounter ? (
+          <>
+            <span className="flex items-center gap-3 min-w-0">
+              {item.icon}
+              <span className="truncate">{item.label}</span>
+            </span>
+            <Badge
+              tone={isActive ? "neutral" : "brand"}
+              className="tabular-nums"
+            >
+              {item.counter!.toLocaleString("es-AR")}
+            </Badge>
+          </>
+        ) : (
+          <>
+            {item.icon}
+            <span className="truncate">{item.label}</span>
+          </>
+        )}
+      </button>
+    );
+  };
 
   return (
-    <header className="border-b border-slate-200 bg-white sticky top-0 z-30 shadow-xs">
-      <div className="mx-auto max-w-[1700px] px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between">
-          {/* Logo / Brand */}
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-indigo-600 p-2 text-white shadow-xs">
-              <Globe className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold text-slate-900 tracking-tight">
-                  Latincoming
-                </span>
-                <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 uppercase tracking-wider border border-indigo-100">
-                  DMC Receptivo B2B
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 hidden sm:block">
-                Prospección y Calentamiento de Agencias Emisivas
-              </p>
-            </div>
+    <GlassPanel
+      as="aside"
+      variant="dark"
+      radius="xl"
+      className="w-full lg:w-[var(--sidebar-width)] lg:shrink-0 pt-6 px-4 pb-4 flex flex-col gap-7"
+    >
+      {/* Marca */}
+      <div className="flex items-center gap-3 px-2">
+        <div className="w-9 h-9 rounded-md bg-brand text-on-brand flex items-center justify-center shrink-0">
+          <Leaf className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+        </div>
+        <div className="min-w-0">
+          <div className="font-display text-[18px] leading-[22px] font-semibold text-on-dark truncate">
+            Latincoming
           </div>
-
-          {/* Navigation Tabs */}
-          <nav className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-            <button
-              onClick={() => setActiveTab("kanban")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "kanban"
-                  ? "bg-white text-indigo-600 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Kanban className="h-4 w-4" />
-              <span>Pipeline</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("replies")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "replies"
-                  ? "bg-white text-indigo-600 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <MessageSquare className="h-4 w-4" />
-              <span>Respuestas</span>
-              {repliedCount > 0 && (
-                <span className="rounded-full bg-blue-600 text-white px-1.5 py-0.2 text-[10px] font-bold">
-                  {repliedCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => setActiveTab("importer")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "importer"
-                  ? "bg-white text-indigo-600 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              <span>Importar CSV</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("resources")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "resources"
-                  ? "bg-white text-indigo-600 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <FolderArchive className="h-4 w-4" />
-              <span>Recursos</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("cadences")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "cadences"
-                  ? "bg-white text-indigo-600 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Workflow className="h-4 w-4" />
-              <span>Secuencias</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("analytics")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                activeTab === "analytics"
-                  ? "bg-white text-indigo-600 shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <BarChart3 className="h-4 w-4" />
-              <span>Leads & ROI</span>
-            </button>
-
-            {currentUser?.role === "admin" && (
-              <button
-                onClick={() => setActiveTab("access")}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  activeTab === "access"
-                    ? "bg-white text-indigo-600 shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <Shield className="h-4 w-4" />
-                <span>Accesos</span>
-              </button>
-            )}
-          </nav>
-
-          {/* Domain Warmup Status & User Session */}
-          <div className="hidden md:flex items-center gap-2.5">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 flex items-center gap-2.5">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <div>
-                <div className="flex items-center justify-between gap-2 text-[10px]">
-                  <span className="text-slate-500 font-medium">Warmup 24h</span>
-                  <span className="font-bold text-slate-700">
-                    {sent}/{limit} emails
-                  </span>
-                </div>
-                <div className="w-24 bg-slate-200 rounded-full h-1.5 mt-0.5 overflow-hidden">
-                  <div
-                    className="bg-emerald-500 h-1.5 rounded-full transition-all"
-                    style={{ width: `${percentage}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {currentUser && (
-              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5">
-                <div className="text-right leading-tight">
-                  <p className="text-[11px] font-semibold text-slate-800 max-w-[120px] truncate">
-                    {currentUser.full_name}
-                  </p>
-                  <p className="text-[10px] text-slate-500 uppercase font-medium">
-                    {currentUser.role === "admin"
-                      ? "Admin"
-                      : currentUser.role === "operator"
-                        ? "Operador"
-                        : "Lectura"}
-                  </p>
-                </div>
-                {onLogout && (
-                  <button
-                    onClick={onLogout}
-                    title="Cerrar sesión"
-                    className="rounded-lg p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                  >
-                    <LogOut className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            )}
+          <div className="text-[12px] leading-[16px] sidebar-muted truncate">
+            Lead Manager
           </div>
         </div>
       </div>
-    </header>
+
+      {/* Navegación principal */}
+      <nav aria-label="Principal" className="flex flex-col gap-1">
+        <div className="type-overline sidebar-muted px-[14px] pb-2">Prospección</div>
+        {prospeccionItems.map(renderNavButton)}
+
+        <div className="type-overline sidebar-muted px-[14px] pt-5 pb-2">
+          Automatización
+        </div>
+        {automatizacionItems
+          .filter((item) => item.visible !== false)
+          .map(renderNavButton)}
+      </nav>
+
+      {/* Usuario autenticado */}
+      {currentUser && (
+        <div className="mt-auto flex items-center gap-3 p-3 rounded-lg sidebar-profile-card">
+          <div className="w-10 h-10 rounded-full bg-brand text-on-brand text-[13px] font-bold flex items-center justify-center shrink-0">
+            {getInitials(currentUser.full_name)}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="font-semibold text-on-dark truncate">
+              {currentUser.full_name}
+            </div>
+            <div className="text-[12px] leading-[16px] sidebar-muted truncate">
+              {getRoleLabel(currentUser.role)}
+            </div>
+          </div>
+          {onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="Cerrar sesión"
+              title="Cerrar sesión"
+              className="w-[var(--control-lg)] h-[var(--control-lg)] -mr-1 rounded-md flex items-center justify-center sidebar-nav-idle cursor-pointer transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-dark shrink-0"
+            >
+              <LogOut className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+    </GlassPanel>
   );
 }
