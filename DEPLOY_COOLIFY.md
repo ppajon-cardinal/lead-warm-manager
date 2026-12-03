@@ -22,6 +22,7 @@ Esta guía deja **Lead Warm Manager** corriendo en producción en tu servidor **
    - `005_sending_schedules_per_base.sql`
    - `006_deliverability_plain_text_mode.sql`
    - `007_imap_sync_and_ooo.sql`
+   - `008_reply_handoffs.sql`
 
 ---
 

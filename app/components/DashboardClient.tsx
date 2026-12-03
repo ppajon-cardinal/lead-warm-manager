@@ -8,6 +8,7 @@ import { ResourcesView } from "@/app/components/ResourcesView";
 import { CadencesView } from "@/app/components/CadencesView";
 import { AnalyticsView } from "@/app/components/AnalyticsView";
 import { AccessControlView } from "@/app/components/AccessControlView";
+import { RepliesInboxView } from "@/app/components/RepliesInboxView";
 import { LeadModal } from "@/app/components/LeadModal";
 import { VersionWatcher } from "@/app/components/VersionWatcher";
 import { type AuthUser } from "@/lib/session";
@@ -56,6 +57,7 @@ interface DashboardClientProps {
 
 export function DashboardClient({ initialUser, initialBuildId }: DashboardClientProps) {
   const [activeTab, setActiveTab] = useState<NavTab>("kanban");
+  const [selectedReplyLeadId, setSelectedReplyLeadId] = useState<string | null>(null);
   const [currentUser] = useState<AuthUser>(initialUser);
 
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -132,6 +134,11 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
     if (nextTab === "kanban") {
       refreshSilently();
     }
+  };
+
+  const handleOpenConversation = (leadId: string) => {
+    setSelectedReplyLeadId(leadId);
+    setActiveTab("replies");
   };
 
   const handleStatusChange = async (leadId: string, newStatus: LeadStatus) => {
@@ -256,6 +263,7 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
         activeTab={activeTab}
         setActiveTab={handleTabChange}
         quota={stats?.quota}
+        repliedCount={stats?.replied ?? 0}
         currentUser={currentUser}
         onLogout={handleLogout}
       />
@@ -373,7 +381,15 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
                 onBulkAssignSource={handleBulkAssignSource}
                 onBulkDelete={handleBulkDelete}
                 onBulkSuppress={handleBulkSuppress}
+                onOpenConversation={handleOpenConversation}
                 onRefresh={loadData}
+              />
+            )}
+
+            {activeTab === "replies" && (
+              <RepliesInboxView
+                initialLeadId={selectedReplyLeadId}
+                onDataChanged={refreshSilently}
               />
             )}
 
@@ -394,7 +410,10 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
             )}
 
             {activeTab === "analytics" && (
-              <AnalyticsView onSourcesUpdated={refreshSilently} />
+              <AnalyticsView
+                onSourcesUpdated={refreshSilently}
+                onOpenConversation={handleOpenConversation}
+              />
             )}
 
             {activeTab === "access" && currentUser?.role === "admin" && (

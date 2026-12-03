@@ -53,6 +53,7 @@ interface KanbanBoardProps {
   onBulkAssignSource?: (leadIds: string[], sourceId: string | null) => Promise<void>;
   onBulkDelete?: (leadIds: string[]) => Promise<void>;
   onBulkSuppress?: (leadIds: string[], reason: SuppressionReason) => Promise<void>;
+  onOpenConversation?: (leadId: string) => void;
   onRefresh: () => void;
 }
 
@@ -141,6 +142,7 @@ export function KanbanBoard({
   onBulkAssignSource,
   onBulkDelete,
   onBulkSuppress,
+  onOpenConversation,
   onRefresh,
 }: KanbanBoardProps) {
   // Filtros Elásticos
@@ -951,6 +953,18 @@ export function KanbanBoard({
                         </td>
                         <td className="px-3 py-2 text-right">
                           <div className="flex items-center justify-end gap-1">
+                            {onOpenConversation &&
+                              ["replied", "assigned_to_sales", "added_to_master"].includes(
+                                lead.status
+                              ) && (
+                                <button
+                                  onClick={() => onOpenConversation(lead.id)}
+                                  className="text-blue-600 hover:text-blue-800 p-1 cursor-pointer"
+                                  title="Ver conversación completa y reenviar a Comercial"
+                                >
+                                  <MessageSquare className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                             {lead.brevo_synced_at ? (
                               <span
                                 className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded"

@@ -11,11 +11,13 @@ import {
   BarChart3,
   Shield,
   LogOut,
+  MessageSquare,
 } from "lucide-react";
 import { type AuthUser } from "@/lib/session";
 
 export type NavTab =
   | "kanban"
+  | "replies"
   | "importer"
   | "resources"
   | "cadences"
@@ -29,6 +31,7 @@ interface NavbarProps {
     emailsSentToday: number;
     dailyLimit: number;
   };
+  repliedCount?: number;
   currentUser?: AuthUser | null;
   onLogout?: () => void;
 }
@@ -37,6 +40,7 @@ export function Navbar({
   activeTab,
   setActiveTab,
   quota,
+  repliedCount = 0,
   currentUser,
   onLogout,
 }: NavbarProps) {
@@ -72,19 +76,36 @@ export function Navbar({
           <nav className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
             <button
               onClick={() => setActiveTab("kanban")}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "kanban"
                   ? "bg-white text-indigo-600 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <Kanban className="h-4 w-4" />
-              <span>Pipeline de Contactos</span>
+              <span>Pipeline</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab("replies")}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === "replies"
+                  ? "bg-white text-indigo-600 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <MessageSquare className="h-4 w-4" />
+              <span>Respuestas</span>
+              {repliedCount > 0 && (
+                <span className="rounded-full bg-blue-600 text-white px-1.5 py-0.2 text-[10px] font-bold">
+                  {repliedCount}
+                </span>
+              )}
             </button>
 
             <button
               onClick={() => setActiveTab("importer")}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "importer"
                   ? "bg-white text-indigo-600 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -96,31 +117,31 @@ export function Navbar({
 
             <button
               onClick={() => setActiveTab("resources")}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "resources"
                   ? "bg-white text-indigo-600 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <FolderArchive className="h-4 w-4" />
-              <span>Biblioteca de Recursos</span>
+              <span>Recursos</span>
             </button>
 
             <button
               onClick={() => setActiveTab("cadences")}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "cadences"
                   ? "bg-white text-indigo-600 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
               <Workflow className="h-4 w-4" />
-              <span>Secuencias de Contacto</span>
+              <span>Secuencias</span>
             </button>
 
             <button
               onClick={() => setActiveTab("analytics")}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 activeTab === "analytics"
                   ? "bg-white text-indigo-600 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
@@ -133,14 +154,14 @@ export function Navbar({
             {currentUser?.role === "admin" && (
               <button
                 onClick={() => setActiveTab("access")}
-                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                   activeTab === "access"
                     ? "bg-white text-indigo-600 shadow-xs"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 <Shield className="h-4 w-4" />
-                <span>Control de Acceso</span>
+                <span>Accesos</span>
               </button>
             )}
           </nav>

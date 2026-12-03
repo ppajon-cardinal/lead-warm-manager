@@ -28,9 +28,13 @@ import {
 
 interface AnalyticsViewProps {
   onSourcesUpdated?: () => void;
+  onOpenConversation?: (leadId: string) => void;
 }
 
-export function AnalyticsView({ onSourcesUpdated }: AnalyticsViewProps) {
+export function AnalyticsView({
+  onSourcesUpdated,
+  onOpenConversation,
+}: AnalyticsViewProps) {
   const [subTab, setSubTab] = useState<"metrics" | "schedule">("metrics");
   const [data, setData] = useState<AnalyticsDashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -472,8 +476,16 @@ export function AnalyticsView({ onSourcesUpdated }: AnalyticsViewProps) {
                         ({reply.from_email})
                       </span>
                     </div>
-                    <span className="text-[11px] text-slate-400">
-                      {new Date(reply.received_at).toLocaleString("es-AR")}
+                    <span className="text-[11px] text-slate-400 flex items-center gap-2">
+                      <span>{new Date(reply.received_at).toLocaleString("es-AR")}</span>
+                      {onOpenConversation && (
+                        <button
+                          onClick={() => onOpenConversation(reply.lead_id)}
+                          className="text-indigo-600 hover:text-indigo-800 font-semibold underline cursor-pointer"
+                        >
+                          Ver hilo / Derivar →
+                        </button>
+                      )}
                     </span>
                   </div>
                   {reply.subject && (
