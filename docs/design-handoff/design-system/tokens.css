@@ -1,0 +1,79 @@
+/* Cardinal Bosque: tokens del sistema de diseño. Generado desde tokens.json. */
+:root {
+  /* Color */
+  --bg: #F5EFE2;
+  --surface: #FFFCF5;
+  --surface-muted: #EDE5D3;
+  --glass-fill: #FFFFFF99;
+  --glass-fill-strong: #FFFFFFCC;
+  --glass-border: #FFFFFFB3;
+  --glass-dark: #1F0E07D9;
+  --on-dark: #F5EFE2;
+  --aurora-lime: #BDD97FB3;
+  --aurora-sand: #E9D9B8;
+  --aurora-olive: #7F9E3A40;
+  --border: #DDD2BC;
+  --border-strong: #8A7B66;
+  --ink: #1F0E07;
+  --ink-muted: #55443A;
+  --ink-subtle: #76665C;
+  --brand: #BDD97F;
+  --brand-hover: #A8C66A;
+  --brand-soft: #E6F1CD;
+  --brand-ink: #475F14;
+  --on-brand: var(--ink);
+  --olive: #5F7F1E;
+  --focus-ring: var(--ink);
+  --neutral-bg: #EAE2D2;
+  --neutral-fg: #4A3B30;
+  --info-bg: #E0ECF3;
+  --info-fg: #1F5A7A;
+  --success-bg: #DCEFE0;
+  --success-fg: #1B6B43;
+  --warning-bg: #FFE9BF;
+  --warning-fg: #7A4A00;
+  --danger-bg: #FBE0DA;
+  --danger-fg: #A8321F;
+  --chart-1: var(--olive);
+  --chart-2: #B86A0F;
+  --chart-3: var(--ink);
+  --chart-4: var(--brand);
+  /* Sombras */
+  --shadow-xs: 0 1px 2px rgba(31,14,7,0.08);
+  --shadow-sm: 0 1px 2px rgba(31,14,7,0.05), 0 2px 6px rgba(31,14,7,0.06);
+  --shadow-glass: 0 8px 32px rgba(31,14,7,0.10), inset 0 1px 0 rgba(255,255,255,0.70);
+  --shadow-md: 0 12px 28px rgba(31,14,7,0.14);
+  --shadow-lg: 0 24px 56px rgba(31,14,7,0.22);
+  /* Desenfoque (backdrop-filter) */
+  --blur-sm: 8px;
+  --blur-md: 16px;
+  --blur-lg: 28px;
+  /* Espaciado */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  /* Radios */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-2xl: 32px;
+  --radius-full: 9999px;
+  /* Medidas */
+  --control-sm: 32px;
+  --control-md: 40px;
+  --control-lg: 44px;
+  --icon-sm: 16px;
+  --icon-md: 20px;
+  --sidebar-width: 264px;
+  --content-max: 1320px;
+  /* Tipografía */
+  --font-display: "Outfit", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}

@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Importar leads — Cardinal Bosque (maqueta)</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=DM+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#F5EFE2;--surface:#FFFCF5;--surface-muted:#EDE5D3;--glass-fill:#FFFFFF99;--glass-fill-strong:#FFFFFFCC;--glass-border:#FFFFFFB3;--glass-dark:#1F0E07D9;--on-dark:#F5EFE2;--aurora-lime:#BDD97FB3;--aurora-sand:#E9D9B8;--aurora-olive:#7F9E3A40;--border:#DDD2BC;--border-strong:#8A7B66;--ink:#1F0E07;--ink-muted:#55443A;--ink-subtle:#76665C;--brand:#BDD97F;--brand-hover:#A8C66A;--brand-soft:#E6F1CD;--brand-ink:#475F14;--on-brand:#1F0E07;--olive:#5F7F1E;--amber:#B86A0F;--neutral-bg:#EAE2D2;--neutral-fg:#4A3B30;--info-bg:#E0ECF3;--info-fg:#1F5A7A;--success-bg:#DCEFE0;--success-fg:#1B6B43;--warning-bg:#FFE9BF;--warning-fg:#7A4A00;--danger-bg:#FBE0DA;--danger-fg:#A8321F;--shadow-sm:0 1px 2px rgba(31,14,7,.06),0 2px 6px rgba(31,14,7,.07);--shadow-glass:0 8px 32px rgba(31,14,7,.12),inset 0 1px 0 rgba(255,255,255,.70);--font-display:"Outfit",system-ui,sans-serif}
+body{margin:0;color:var(--ink);font-family:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:20px;background-color:var(--bg);background-image:radial-gradient(520px 420px at 8% 6%,var(--aurora-sand),transparent 70%),radial-gradient(640px 520px at 92% 10%,var(--aurora-lime),transparent 70%),radial-gradient(560px 460px at 70% 96%,var(--aurora-olive),transparent 70%);background-attachment:fixed}
+*{box-sizing:border-box}
+h1,h2,h3,p{margin:0}
+svg.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+svg.ic20{width:20px;height:20px}
+.disp{font-family:var(--font-display)}
+.num{font-variant-numeric:tabular-nums}
+.glass{background:var(--glass-fill);-webkit-backdrop-filter:blur(16px) saturate(140%);backdrop-filter:blur(16px) saturate(140%);border:1px solid var(--glass-border);box-shadow:var(--shadow-glass);border-radius:24px}
+.glass-dark{background:var(--glass-dark);color:var(--on-dark);-webkit-backdrop-filter:blur(28px) saturate(140%);backdrop-filter:blur(28px) saturate(140%);border:1px solid rgba(255,241,217,.18);box-shadow:0 12px 28px rgba(31,14,7,.14);border-radius:24px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-sm)}
+.nav{display:flex;align-items:center;gap:12px;height:40px;padding:0 14px;border-radius:9999px;color:#F1E3C8;text-decoration:none;font-weight:500;transition:background .15s}
+.nav:hover{background:rgba(255,241,217,.12)}
+.nav.on{background:var(--brand);color:var(--ink);font-weight:600}
+.overline{font-size:11px;line-height:16px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-subtle)}
+.badge{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:8px;font-size:12px;line-height:16px;font-weight:500;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 18px;border-radius:12px;font:inherit;font-weight:600;cursor:pointer;border:1px solid transparent;text-decoration:none;white-space:nowrap;transition:background .15s,box-shadow .15s}
+.btn.sm{height:32px;padding:0 12px;font-size:13px;border-radius:10px}
+.btn.lg{height:44px}
+.btn.pri{background:var(--brand);color:var(--ink);border-color:var(--olive)}
+.btn.pri:hover{background:var(--brand-hover)}
+.btn.sec{background:var(--surface);color:var(--ink);border-color:var(--border-strong);box-shadow:0 1px 2px rgba(31,14,7,.08)}
+.btn.sec:hover{background:var(--surface-muted)}
+.btn.ghost{background:transparent;color:var(--brand-ink)}
+.btn.ghost:hover{background:var(--brand-soft)}
+.btn:focus-visible,.nav:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.av{width:40px;height:40px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none}
+.chk{width:20px;height:20px;accent-color:#1F0E07;flex:none;margin:0}
+.field{height:40px;width:100%;padding:0 12px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit}
+.tab{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:10px;font:inherit;font-size:13px;font-weight:500;color:var(--ink-muted);background:transparent;border:0;cursor:pointer}
+.tab.on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(31,14,7,.08)}
+table{border-collapse:collapse;width:100%;min-width:640px}
+th{text-align:left;padding:10px 16px;background:var(--surface-muted);font-size:11px;line-height:16px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-subtle);border-bottom:1px solid var(--border)}
+td{padding:12px 16px;border-top:1px solid var(--border);vertical-align:middle}
+tbody tr:first-child td{border-top:0}
+tbody tr:hover td{background:var(--surface-muted)}
+.step{display:flex;align-items:center;gap:8px;font-weight:600}
+.dot{width:28px;height:28px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none}
+.divider{height:1px;background:rgba(31,14,7,.12)}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}.glass-dark{background:#1F0E07;-webkit-backdrop-filter:none;backdrop-filter:none}}
+</style>
+
+</head>
+<body>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px;min-height:100vh;padding:16px">
+
+<aside class="glass-dark" style="flex:0 0 264px;padding:24px 16px 16px;display:flex;flex-direction:column;gap:28px;max-width:100%">
+<div style="display:flex;align-items:center;gap:12px;padding:0 8px">
+<div style="width:36px;height:36px;border-radius:12px;background:var(--brand);display:flex;align-items:center;justify-content:center;color:var(--ink)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.5 19 2c1 2 2 4.2 2 8 0 5.5-4.8 10-10 10zM2 21c0-3 1.9-5.4 5.1-6.6C9.5 13.5 12 12 13 10"/></svg></div>
+<div><div class="disp" style="font-size:18px;line-height:22px;font-weight:600">Latincoming</div><div style="font-size:12px;line-height:16px;color:#E3D2B3">Lead Manager</div></div>
+</div>
+<nav aria-label="Principal" style="display:flex;flex-direction:column;gap:4px">
+<div class="overline" style="padding:0 14px 8px;color:#E3D2B3">Prospección</div>
+<a class="nav" href="hoy.html"><svg class="ic ic20" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/></svg>Hoy</a>
+<a class="nav" href="#"><svg class="ic ic20" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 8v8M15 8v4"/></svg>Pipeline</a>
+<a class="nav" href="#" style="justify-content:space-between"><span style="display:flex;align-items:center;gap:12px"><svg class="ic ic20" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Respuestas</span><span class="badge" style="background:var(--brand);color:var(--ink)">4</span></a>
+<a class="nav on" href="importar.html" aria-current="page"><svg class="ic ic20" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>Importar leads</a>
+<div class="overline" style="padding:20px 14px 8px;color:#E3D2B3">Automatización</div>
+<a class="nav" href="#"><svg class="ic ic20" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Cadencias</a>
+<a class="nav" href="#"><svg class="ic ic20" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18M7 14l4-4 4 4 5-6"/></svg>Analítica</a>
+<a class="nav" href="#"><svg class="ic ic20" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2"/></svg>Recursos</a>
+<a class="nav" href="#"><svg class="ic ic20" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.7 8.9a1 1 0 0 1-.6 0C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.2-2.7a1.2 1.2 0 0 1 1.6 0C14.5 3.8 17 5 19 5a1 1 0 0 1 1 1z"/></svg>Accesos</a>
+</nav>
+<div style="margin-top:auto;display:flex;align-items:center;gap:12px;padding:12px;border-radius:16px;background:rgba(255,241,217,.10)">
+<div class="av" style="background:var(--brand);color:var(--ink)">PP</div>
+<div style="min-width:0"><div style="font-weight:600">Pablo Pajón</div><div style="font-size:12px;line-height:16px;color:#E3D2B3">Administrador</div></div>
+</div>
+</aside>
+
+<main style="flex:999 1 560px;min-width:0;padding:16px 16px 16px 8px">
+<div style="max-width:1320px;margin:0 auto;display:flex;flex-direction:column;gap:24px">
+
+<header style="display:flex;flex-direction:column;gap:16px">
+<div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px">
+<div style="display:flex;flex-direction:column;gap:6px">
+<div class="overline">Importar leads</div>
+<h1 class="disp" style="font-size:32px;line-height:38px;font-weight:600;letter-spacing:-.025em">Revisá antes de importar</h1>
+<p style="font-size:14px;line-height:20px;color:var(--ink-muted)">Validamos el correo, buscamos duplicados y cruzamos con la lista de bajas. Todavía no se guardó nada.</p>
+</div>
+<ol aria-label="Pasos de la importación" style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;list-style:none;margin:0;padding:8px 16px 8px 8px;font-size:13px;border-radius:9999px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-sm)">
+<li class="step" style="color:var(--success-fg)"><span class="dot" style="background:var(--success-bg)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>Subir archivo</li>
+<li aria-hidden="true" style="width:24px;height:1px;background:var(--border-strong)"></li>
+<li class="step" aria-current="step"><span class="dot" style="background:var(--brand);color:var(--on-brand)">2</span>Revisar</li>
+<li aria-hidden="true" style="width:24px;height:1px;background:var(--border-strong)"></li>
+<li class="step" style="color:var(--ink-muted);font-weight:500"><span class="dot" style="background:var(--neutral-bg);color:var(--neutral-fg)">3</span>Confirmar</li>
+</ol>
+</div>
+<div class="card" style="display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:12px 16px">
+<span style="width:40px;height:40px;border-radius:12px;background:var(--brand);color:var(--ink);display:flex;align-items:center;justify-content:center"><svg class="ic ic20" aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6"/></svg></span>
+<div style="flex:1 1 240px;min-width:0"><div style="font-weight:600">agencias-chile-dic.csv</div><div style="font-size:12px;line-height:16px;color:var(--ink-subtle)">1.240 filas · subido hoy a las 11:42 · fuente Directorio ANATO</div></div>
+<a class="btn ghost sm" href="#">Cambiar archivo</a>
+</div>
+</header>
+
+<section aria-labelledby="t-res" class="card" style="padding:24px;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px">
+<h2 id="t-res" class="disp" style="font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em"><span class="num">982</span> de <span class="num">1.240</span> filas están listas para importar</h2>
+<span style="font-size:13px;color:var(--ink-muted)">79,2 % del archivo</span>
+</div>
+<div role="img" aria-label="982 listas, 96 con correo inexistente, 74 que ya existen, 50 con correo genérico, 38 dadas de baja" style="display:flex;height:14px;border-radius:9999px;overflow:hidden;gap:2px">
+<div style="flex:982;background:var(--olive)"></div>
+<div style="flex:96;background:var(--danger-fg)"></div>
+<div style="flex:74;background:var(--amber)"></div>
+<div style="flex:50;background:var(--ink)"></div>
+<div style="flex:38;background:var(--ink-subtle)"></div>
+</div>
+<div style="display:flex;flex-wrap:wrap;gap:12px 32px;font-size:13px;line-height:18px">
+<div style="display:flex;flex-direction:column;gap:2px;min-width:140px"><span style="display:flex;align-items:center;gap:8px;color:var(--ink-muted)"><span style="width:10px;height:10px;border-radius:9999px;background:var(--olive)"></span>Listas</span><span class="disp num" style="font-size:18px;line-height:26px;font-weight:600">982</span></div>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:140px"><span style="display:flex;align-items:center;gap:8px;color:var(--ink-muted)"><span style="width:10px;height:10px;border-radius:9999px;background:var(--danger-fg)"></span>Correo inexistente</span><span class="disp num" style="font-size:18px;line-height:26px;font-weight:600">96</span></div>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:140px"><span style="display:flex;align-items:center;gap:8px;color:var(--ink-muted)"><span style="width:10px;height:10px;border-radius:9999px;background:var(--amber)"></span>Ya existen</span><span class="disp num" style="font-size:18px;line-height:26px;font-weight:600">74</span></div>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:140px"><span style="display:flex;align-items:center;gap:8px;color:var(--ink-muted)"><span style="width:10px;height:10px;border-radius:9999px;background:var(--ink)"></span>Correo genérico</span><span class="disp num" style="font-size:18px;line-height:26px;font-weight:600">50</span></div>
+<div style="display:flex;flex-direction:column;gap:2px;min-width:140px"><span style="display:flex;align-items:center;gap:8px;color:var(--ink-muted)"><span style="width:10px;height:10px;border-radius:9999px;background:var(--ink-subtle)"></span>Dadas de baja</span><span class="disp num" style="font-size:18px;line-height:26px;font-weight:600">38</span></div>
+</div>
+</section>
+
+<div style="display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start">
+
+<section class="card" aria-labelledby="t-tab" style="flex:2 1 560px;min-width:0;overflow:hidden">
+<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:20px">
+<h2 id="t-tab" class="disp" style="font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em">Vista previa de filas</h2>
+<div style="display:flex;flex-wrap:wrap;gap:12px">
+<div role="group" aria-label="Filtrar filas" style="display:inline-flex;padding:3px;border-radius:12px;background:var(--surface-muted);gap:2px">
+<button class="tab" type="button">Todas <span class="num" style="color:var(--ink-subtle)">1.240</span></button>
+<button class="tab" type="button">Listas <span class="num" style="color:var(--ink-subtle)">982</span></button>
+<button class="tab on" type="button" aria-pressed="true">Excluidas <span class="num" style="color:var(--ink-subtle)">258</span></button>
+</div>
+<label style="position:relative;display:block"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Buscar en el archivo</span>
+<svg class="ic" aria-hidden="true" viewBox="0 0 24 24" style="position:absolute;left:10px;top:8px;color:var(--ink-subtle)"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+<input class="field" type="search" placeholder="Buscar agencia o correo" style="height:32px;padding-left:32px;width:220px;font-size:13px;border-radius:10px"></label>
+</div>
+</div>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th scope="col">Contacto</th><th scope="col">Agencia</th><th scope="col">País</th><th scope="col">Resultado</th><th scope="col" style="text-align:right">Acción</th></tr></thead>
+<tbody>
+<tr><td><div style="font-weight:600">Rosa Aguilar</div><div style="font-size:12px;line-height:16px;color:var(--ink-subtle)">rosa@viajesandes.cl</div></td><td>Viajes Andes</td><td>Chile</td><td><span class="badge" style="background:var(--danger-bg);color:var(--danger-fg)">Correo inexistente</span></td><td style="text-align:right"><a class="btn ghost sm" href="#">Corregir correo</a></td></tr>
+<tr><td><div style="font-weight:600">Pedro Lagos</div><div style="font-size:12px;line-height:16px;color:var(--ink-subtle)">plagos@turismoaustral.cl</div></td><td>Turismo Austral</td><td>Chile</td><td><span class="badge" style="background:var(--warning-bg);color:var(--warning-fg)">Ya existe en Pipeline</span></td><td style="text-align:right"><a class="btn ghost sm" href="#">Ver lead</a></td></tr>
+<tr><td><div style="font-weight:600">—</div><div style="font-size:12px;line-height:16px;color:var(--ink-subtle)">info@costaviajes.cl</div></td><td>Costa Viajes</td><td>Chile</td><td><span class="badge" style="background:var(--neutral-bg);color:var(--neutral-fg)">Correo genérico</span></td><td style="text-align:right"><a class="btn ghost sm" href="#">Importar igual</a></td></tr>
+<tr><td><div style="font-weight:600">Carla Núñez</div><div style="font-size:12px;line-height:16px;color:var(--ink-subtle)">carla@pacificotours.cl</div></td><td>Pacífico Tours</td><td>Chile</td><td><span class="badge" style="background:var(--info-bg);color:var(--info-fg)">Se dio de baja</span></td><td style="text-align:right"><span style="font-size:12px;color:var(--ink-subtle)">No se puede importar</span></td></tr>
+<tr><td><div style="font-weight:600">Iván Soto</div><div style="font-size:12px;line-height:16px;color:var(--ink-subtle)">ivan@rutasur.cl</div></td><td>Ruta Sur</td><td>Chile</td><td><span class="badge" style="background:var(--danger-bg);color:var(--danger-fg)">Correo inexistente</span></td><td style="text-align:right"><a class="btn ghost sm" href="#">Corregir correo</a></td></tr>
+<tr><td><div style="font-weight:600">Daniela Prieto</div><div style="font-size:12px;line-height:16px;color:var(--ink-subtle)">dprieto@altamar.cl</div></td><td>Altamar Viajes</td><td>Chile</td><td><span class="badge" style="background:var(--warning-bg);color:var(--warning-fg)">Ya existe en Pipeline</span></td><td style="text-align:right"><a class="btn ghost sm" href="#">Ver lead</a></td></tr>
+</tbody>
+</table>
+</div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;border-top:1px solid var(--border);background:var(--surface-muted);font-size:13px;color:var(--ink-muted)">
+<span>Mostrando 6 de 258 filas excluidas</span>
+<a class="btn sec sm" href="#"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>Descargar excluidas (CSV)</a>
+</div>
+</section>
+
+<aside style="flex:1 1 340px;min-width:0;display:flex;flex-direction:column;gap:16px;position:sticky;top:16px">
+<section class="glass" aria-labelledby="t-conf" style="padding:24px;display:flex;flex-direction:column;gap:20px">
+<h2 id="t-conf" class="disp" style="font-size:20px;line-height:28px;font-weight:600;letter-spacing:-.01em">Qué va a pasar</h2>
+<div style="display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;gap:12px;align-items:flex-start"><span class="dot" style="background:var(--success-bg);color:var(--success-fg)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span><p style="font-size:13px;line-height:18px;padding-top:5px"><strong class="num" style="font-weight:700">982 leads</strong> se importan al Pipeline como “Sin iniciar”.</p></div>
+<div style="display:flex;gap:12px;align-items:flex-start"><span class="dot" style="background:var(--neutral-bg);color:var(--neutral-fg)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></span><p style="font-size:13px;line-height:18px;padding-top:5px"><strong class="num" style="font-weight:700">258 filas</strong> quedan afuera. Podés corregir las que tengan arreglo.</p></div>
+</div>
+<div class="divider"></div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<label for="cad" style="font-weight:600">Cadencia de calentamiento</label>
+<select id="cad" class="field"><option>Calentamiento 4 pasos (email + LinkedIn)</option><option>Solo email, 3 pasos</option><option>No iniciar todavía</option></select>
+<span style="font-size:12px;line-height:16px;color:var(--ink-muted)">El primer envío respeta tu ventana horaria y el cupo diario.</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:6px">
+<label for="fte" style="font-weight:600">Fuente</label>
+<select id="fte" class="field"><option>Directorio ANATO</option><option>Feria / evento</option><option>Otra fuente</option></select>
+</div>
+<label style="display:flex;gap:12px;align-items:flex-start;cursor:pointer"><input class="chk" type="checkbox" checked><span style="font-size:13px;line-height:18px"><strong style="font-weight:600;display:block">Calificar relevancia automáticamente</strong><span style="color:var(--ink-muted)">Marca a los competidores y prioriza agencias emisivas.</span></span></label>
+<div style="display:flex;flex-direction:column;gap:8px;padding-top:4px">
+<a class="btn pri lg" href="#" style="width:100%">Importar 982 leads</a>
+<a class="btn sec" href="hoy.html" style="width:100%">Cancelar</a>
+</div>
+</section>
+<p style="font-size:12px;line-height:16px;color:var(--ink-muted);padding:0 8px">Podés deshacer la importación completa desde su lote durante las próximas 24 horas.</p>
+</aside>
+</div>
+</div>
+</main>
+</div>
+
+</body>
+</html>
