@@ -80,6 +80,7 @@ export interface WarmupSettingsSummary {
   last_batch_run_at: string | null;
   send_plain_text: boolean;
   include_unsubscribe_footer: boolean;
+  default_sales_email?: string | null;
 }
 
 export interface SourceWithStats extends LeadSource {
@@ -294,6 +295,7 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
           last_batch_run_at: w.last_batch_run_at || null,
           send_plain_text: w.send_plain_text ?? true,
           include_unsubscribe_footer: Boolean(w.include_unsubscribe_footer ?? false),
+          default_sales_email: w.default_sales_email || null,
         }
       : defaultWarmup;
 

@@ -326,3 +326,69 @@ export interface AccessAuditLog {
   ip_address: string | null;
   created_at: string;
 }
+
+export type CommercialStage =
+  | 'delivered'
+  | 'contacted'
+  | 'quoted'
+  | 'won'
+  | 'lost'
+  | 'disqualified';
+
+export type MarketingLeadChannel =
+  | 'email_reply'
+  | 'whatsapp'
+  | 'fair_event'
+  | 'linkedin'
+  | 'web'
+  | 'manual';
+
+export type InvestmentCategory =
+  | 'herramienta'
+  | 'pauta_ads'
+  | 'feria_evento'
+  | 'contenido_agencia'
+  | 'infraestructura'
+  | 'otro';
+
+export interface MarketingLead {
+  id: string;
+  lead_id: string | null;
+  source_id: string | null;
+  import_batch_id: string | null;
+  source_name?: string | null;
+  contact_name: string;
+  contact_email: string | null;
+  company_name: string | null;
+  country: string | null;
+  channel: MarketingLeadChannel;
+  delivered_to_email: string | null;
+  delivered_by: string | null;
+  delivered_at: string;
+  handoff_note: string | null;
+  commercial_stage: CommercialStage;
+  quoted_amount_usd: number | null;
+  won_amount_usd: number | null;
+  won_at: string | null;
+  stage_updated_at: string;
+  stage_updated_by: string | null;
+  odoo_reference: string | null;
+  lost_reason: string | null;
+  sales_feedback_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MarketingInvestment {
+  id: string;
+  incurred_date: string;
+  source_id: string | null;
+  source_name?: string | null;
+  category: InvestmentCategory;
+  concept: string;
+  amount_usd: number;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}

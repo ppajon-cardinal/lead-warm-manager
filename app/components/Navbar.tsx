@@ -148,7 +148,7 @@ export function Navbar({
               }`}
             >
               <BarChart3 className="h-4 w-4" />
-              <span>Métricas & ROI</span>
+              <span>Leads & ROI</span>
             </button>
 
             {currentUser?.role === "admin" && (

@@ -53,6 +53,7 @@ export function RepliesInboxView({
   const [toEmail, setToEmail] = useState("");
   const [handoffNote, setHandoffNote] = useState("");
   const [markAsAssigned, setMarkAsAssigned] = useState(true);
+  const [includeSalesFeedbackLinks, setIncludeSalesFeedbackLinks] = useState(true);
   const [isForwarding, setIsForwarding] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(
     null
@@ -169,6 +170,7 @@ export function RepliesInboxView({
       toEmail,
       note: handoffNote,
       markAsAssigned,
+      includeSalesFeedbackLinks,
     });
 
     setIsForwarding(false);
@@ -176,7 +178,7 @@ export function RepliesInboxView({
       setFeedback({
         type: "ok",
         text: `Conversación completa reenviada a ${toEmail}${
-          markAsAssigned ? " y contacto pasado a Derivado Comercial" : ""
+          markAsAssigned ? " y contabilizado como Lead en Leads & ROI" : ""
         }.`,
       });
       setHandoffNote("");
@@ -571,15 +573,29 @@ export function RepliesInboxView({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={markAsAssigned}
-                      onChange={(e) => setMarkAsAssigned(e.target.checked)}
-                      className="rounded border-slate-300 text-purple-600"
-                    />
-                    <span>Marcar contacto como &quot;Derivado a Comercial&quot;</span>
-                  </label>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={markAsAssigned}
+                        onChange={(e) => setMarkAsAssigned(e.target.checked)}
+                        className="rounded border-slate-300 text-purple-600"
+                      />
+                      <span>Contabilizar como Lead y marcar &quot;Derivado a Comercial&quot;</span>
+                    </label>
+
+                    {markAsAssigned && (
+                      <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={includeSalesFeedbackLinks}
+                          onChange={(e) => setIncludeSalesFeedbackLinks(e.target.checked)}
+                          className="rounded border-slate-300 text-indigo-600"
+                        />
+                        <span>Incluir botones de reporte 1-clic (Odoo / Venta USD)</span>
+                      </label>
+                    )}
+                  </div>
 
                   <button
                     type="submit"

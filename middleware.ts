@@ -3,7 +3,9 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "./lib/session";
 
 const PUBLIC_PATHS = [
   "/login",
+  "/handoff",
   "/api/auth/",
+  "/api/handoff",
   "/api/cron/",
   "/api/webhooks/",
   "/api/unsubscribe",

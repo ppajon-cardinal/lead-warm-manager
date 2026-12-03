@@ -23,6 +23,7 @@ Esta guía deja **Lead Warm Manager** corriendo en producción en tu servidor **
    - `006_deliverability_plain_text_mode.sql`
    - `007_imap_sync_and_ooo.sql`
    - `008_reply_handoffs.sql`
+   - `009_marketing_leads_investments_roi.sql`
 
 ---
 
@@ -49,6 +50,9 @@ CRON_SECRET=tu-secreto-cron-largo
 INBOUND_WEBHOOK_SECRET=tu-secreto-respuestas-largo
 UNSUBSCRIBE_SECRET=tu-secreto-bajas-largo
 AUTH_SECRET=tu-secreto-sesion-largo
+# Opcional: firma de enlaces 1-clic para Comercial y webhook automático de Odoo
+# HANDOFF_SECRET=tu-secreto-handoff-largo
+# ODOO_WEBHOOK_SECRET=tu-secreto-webhook-odoo
 
 # Opcional: admin inicial automático (si no se define, se crea desde /login la primera vez)
 # ADMIN_EMAIL=admin@tu-dominio.com
