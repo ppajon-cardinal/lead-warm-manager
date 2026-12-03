@@ -115,16 +115,16 @@ export async function POST(req: NextRequest) {
 
     const { rows } = await query(
       `UPDATE marketing_leads
-       SET commercial_stage = $1,
-           quoted_amount_usd = COALESCE($2, quoted_amount_usd),
-           won_amount_usd = CASE WHEN $1 = 'won' THEN $3 ELSE NULL END,
-           won_at = CASE WHEN $1 = 'won' THEN COALESCE(won_at, now()) ELSE NULL END,
-           odoo_reference = COALESCE($4, odoo_reference),
-           lost_reason = CASE WHEN $1 IN ('lost', 'disqualified') THEN $5 ELSE NULL END,
-           sales_feedback_note = COALESCE($6, sales_feedback_note),
+       SET commercial_stage = $1::text,
+           quoted_amount_usd = COALESCE($2::numeric, quoted_amount_usd),
+           won_amount_usd = CASE WHEN $1::text = 'won' THEN $3::numeric ELSE NULL::numeric END,
+           won_at = CASE WHEN $1::text = 'won' THEN COALESCE(won_at, now()) ELSE NULL::timestamptz END,
+           odoo_reference = COALESCE($4::text, odoo_reference),
+           lost_reason = CASE WHEN $1::text IN ('lost', 'disqualified') THEN $5::text ELSE NULL::text END,
+           sales_feedback_note = COALESCE($6::text, sales_feedback_note),
            stage_updated_at = now(),
            stage_updated_by = 'comercial:enlace'
-       WHERE id = $7
+       WHERE id = $7::uuid
        RETURNING id, commercial_stage, quoted_amount_usd, won_amount_usd, odoo_reference, stage_updated_at`,
       [stage, quotedUsd, wonUsd, odooRef, lostReason, feedbackNote, verified.marketingLeadId]
     );
