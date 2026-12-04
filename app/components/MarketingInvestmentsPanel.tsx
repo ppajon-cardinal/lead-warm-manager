@@ -10,22 +10,67 @@ import {
   type LeadSource,
   type MarketingInvestment,
 } from "@/types/database";
-import { DollarSign, Plus, Trash2, Loader2, Wallet } from "lucide-react";
+import {
+  Button,
+  Card,
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeaderCell,
+  DataTableRow,
+  Field,
+  Select,
+} from "@/app/components/ui";
+import { AlertTriangle, Loader2, Plus, Trash2, X } from "lucide-react";
 
-interface MarketingInvestmentsPanelProps {
+export interface MarketingInvestmentsPanelProps {
   investments: MarketingInvestment[];
   sources: LeadSource[];
   onRefresh: () => Promise<void> | void;
 }
 
 const CATEGORY_LABELS: Record<InvestmentCategory, string> = {
-  herramienta: "Herramienta / Software",
-  pauta_ads: "Pauta / Ads",
-  feria_evento: "Feria / Evento",
-  contenido_agencia: "Contenido / Agencia",
-  infraestructura: "Infraestructura / Dominio",
-  otro: "Otro gasto",
+  herramienta: "Herramientas",
+  feria_evento: "Eventos",
+  pauta_ads: "Publicidad",
+  contenido_agencia: "Contenido y agencia",
+  infraestructura: "Infraestructura",
+  otro: "Otro",
 };
+
+function fmtUsdAr(val: number): string {
+  const num = Number(val) || 0;
+  const formatted = Number.isInteger(num)
+    ? num.toLocaleString("es-AR", { maximumFractionDigits: 0 })
+    : num.toLocaleString("es-AR", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+  return `USD ${formatted}`;
+}
+
+function formatShortDateAr(dateStr: string): string {
+  const clean = String(dateStr || "").slice(0, 10);
+  const parts = clean.split("-");
+  if (parts.length !== 3) return clean;
+  const dt = new Date(
+    Number(parts[0]),
+    Number(parts[1]) - 1,
+    Number(parts[2])
+  );
+  if (Number.isNaN(dt.getTime())) return clean;
+
+  const currentYear = new Date().getFullYear();
+  const day = dt.getDate().toString().padStart(2, "0");
+  const month = dt
+    .toLocaleDateString("es-AR", { month: "short" })
+    .replace(".", "");
+
+  return dt.getFullYear() === currentYear
+    ? `${day} ${month}`
+    : `${day} ${month} ${dt.getFullYear()}`;
+}
 
 export function MarketingInvestmentsPanel({
   investments,
@@ -40,225 +85,364 @@ export function MarketingInvestmentsPanel({
   const [notes, setNotes] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [investmentToDelete, setInvestmentToDelete] =
+    useState<MarketingInvestment | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
-  const totalUsd = investments.reduce((sum, i) => sum + (Number(i.amount_usd) || 0), 0);
+  const totalUsd = investments.reduce(
+    (sum, i) => sum + (Number(i.amount_usd) || 0),
+    0
+  );
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setIsSaving(true);
 
-    const res = await createMarketingInvestment({
-      incurred_date: date,
-      source_id: sourceId || null,
-      category,
-      concept,
-      amount_usd: Number(amountUsd),
-      notes,
-    });
-
-    setIsSaving(false);
-    if (!res.success) {
-      setError(res.error || "No se pudo guardar la inversión.");
+    const parsedAmount = Number(String(amountUsd).replace(",", "."));
+    if (!concept.trim()) {
+      setError("Escribí el concepto del gasto.");
+      return;
+    }
+    if (Number.isNaN(parsedAmount) || parsedAmount <= 0) {
+      setError("Ingresá un monto en USD mayor a cero.");
       return;
     }
 
-    setConcept("");
-    setAmountUsd("");
-    setNotes("");
-    await onRefresh();
+    setIsSaving(true);
+    try {
+      const res = await createMarketingInvestment({
+        incurred_date: date,
+        source_id: sourceId || null,
+        category,
+        concept: concept.trim(),
+        amount_usd: parsedAmount,
+        notes: notes.trim() || undefined,
+      });
+
+      if (!res.success) {
+        setError(res.error || "No se pudo guardar la inversión.");
+        return;
+      }
+
+      setConcept("");
+      setAmountUsd("");
+      setNotes("");
+      await onRefresh();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
-  const handleDelete = async (inv: MarketingInvestment) => {
-    if (!confirm(`¿Eliminar la inversión "${inv.concept}" (USD ${inv.amount_usd})?`)) {
-      return;
+  const handleConfirmDelete = async () => {
+    if (!investmentToDelete) return;
+    setIsDeleting(true);
+    setError(null);
+    try {
+      const res = await deleteMarketingInvestment(investmentToDelete.id);
+      if (res && "success" in res && !res.success) {
+        setError(res.error || "No se pudo eliminar la inversión.");
+      } else {
+        setInvestmentToDelete(null);
+        await onRefresh();
+      }
+    } finally {
+      setIsDeleting(false);
     }
-    await deleteMarketingInvestment(inv.id);
-    await onRefresh();
   };
 
   return (
-    <div className="space-y-4">
-      {/* Formulario de alta de inversión */}
-      <form
-        onSubmit={handleSubmit}
-        className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs space-y-3"
+    <div className="investments-grid">
+      {/* Formulario fijo a la izquierda */}
+      <Card
+        as="aside"
+        aria-label="Cargar inversión"
+        className="p-6 flex flex-col gap-4 self-start"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Wallet className="h-4 w-4 text-emerald-600" />
-              Registrar Inversión de Marketing (USD)
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              Cargá herramientas (Mailerfind, Resend, Brevo), pauta o ferias para contrastar contra Leads y Ventas Cerradas.
-            </p>
-          </div>
-          <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs">
-            <span className="text-emerald-700 font-medium">Total en período: </span>
-            <strong className="font-mono text-emerald-900">
-              USD {totalUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </strong>
-          </div>
-        </div>
+        <h2 className="font-display text-[20px] leading-[28px] font-semibold text-ink">
+          Cargar inversión
+        </h2>
 
         {error && (
-          <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700">
-            {error}
+          <div
+            role="alert"
+            className="px-3.5 py-2.5 rounded-sm bg-danger-bg text-danger-fg text-[13px] leading-[18px] flex items-start gap-2"
+          >
+            <AlertTriangle
+              className="w-4 h-4 shrink-0 mt-0.5"
+              strokeWidth={1.9}
+              aria-hidden="true"
+            />
+            <span>{error}</span>
           </div>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-xs">
-          <div className="sm:col-span-2">
-            <label className="block font-semibold text-slate-600 mb-1">Fecha</label>
-            <input
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Concepto</span>
+            <Field
+              required
+              value={concept}
+              onChange={(e) => setConcept(e.target.value)}
+              placeholder="Ej. Stand FITUR, Mailerfind Pro"
+              className="font-normal"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Monto (USD)</span>
+            <Field
+              type="number"
+              required
+              min={0}
+              step="0.01"
+              value={amountUsd}
+              onChange={(e) => setAmountUsd(e.target.value)}
+              placeholder="140,00"
+              className="font-normal tabular-nums"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Fecha</span>
+            <Field
               type="date"
               required
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-2"
+              className="font-normal tabular-nums"
             />
-          </div>
+          </label>
 
-          <div className="sm:col-span-2">
-            <label className="block font-semibold text-slate-600 mb-1">Categoría</label>
-            <select
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Categoría</span>
+            <Select
               value={category}
-              onChange={(e) => setCategory(e.target.value as InvestmentCategory)}
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
+              onChange={(e) =>
+                setCategory(e.target.value as InvestmentCategory)
+              }
+              className="font-normal"
             >
-              {(Object.keys(CATEGORY_LABELS) as InvestmentCategory[]).map((cat) => (
-                <option key={cat} value={cat}>
-                  {CATEGORY_LABELS[cat]}
-                </option>
-              ))}
-            </select>
-          </div>
+              {(Object.keys(CATEGORY_LABELS) as InvestmentCategory[]).map(
+                (cat) => (
+                  <option key={cat} value={cat}>
+                    {CATEGORY_LABELS[cat]}
+                  </option>
+                )
+              )}
+            </Select>
+          </label>
 
-          <div className="sm:col-span-2">
-            <label className="block font-semibold text-slate-600 mb-1">Fuente vinculada</label>
-            <select
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Fuente vinculada</span>
+            <Select
               value={sourceId}
               onChange={(e) => setSourceId(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 px-2.5 py-2 bg-white"
+              className="font-normal"
             >
-              <option value="">General / Todas</option>
+              <option value="">General (se reparte en todas)</option>
               {sources.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
               ))}
-            </select>
-          </div>
+            </Select>
+            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+              Si el gasto es de una sola fuente, vinculalo para calcular bien su
+              costo por lead.
+            </span>
+          </label>
 
-          <div className="sm:col-span-3">
-            <label className="block font-semibold text-slate-600 mb-1">Concepto *</label>
-            <input
-              required
-              value={concept}
-              onChange={(e) => setConcept(e.target.value)}
-              placeholder="Ej. Mailerfind Pro / Stand FITUR"
-              className="w-full rounded-lg border border-slate-200 px-3 py-2"
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>
+              Notas{" "}
+              <span className="font-normal text-ink-muted">(opcional)</span>
+            </span>
+            <Field
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Ej. Factura anual o detalle interno"
+              className="font-normal"
             />
-          </div>
+          </label>
 
-          <div className="sm:col-span-2">
-            <label className="block font-semibold text-slate-600 mb-1">Monto (USD) *</label>
-            <div className="relative">
-              <DollarSign className="h-3.5 w-3.5 text-slate-400 absolute left-2 top-2.5" />
-              <input
-                type="number"
-                required
-                min={0}
-                step="0.01"
-                value={amountUsd}
-                onChange={(e) => setAmountUsd(e.target.value)}
-                placeholder="140.00"
-                className="w-full pl-6 pr-2.5 py-2 rounded-lg border border-slate-200 font-mono"
+          <Button
+            variant="primary"
+            size="lg"
+            type="submit"
+            disabled={isSaving}
+            className="w-full"
+          >
+            {isSaving ? (
+              <Loader2
+                className="w-4 h-4 shrink-0 animate-spin"
+                strokeWidth={1.9}
+                aria-hidden="true"
               />
+            ) : (
+              <Plus
+                className="w-4 h-4 shrink-0"
+                strokeWidth={1.9}
+                aria-hidden="true"
+              />
+            )}
+            {isSaving ? "Agregando…" : "Agregar inversión"}
+          </Button>
+        </form>
+      </Card>
+
+      {/* Lista de inversiones a la derecha */}
+      <Card as="section" className="p-0 overflow-hidden">
+        <header className="flex flex-wrap gap-3 justify-between items-center px-6 pt-5 pb-4">
+          <div className="flex-1 min-w-[240px]">
+            <h2 className="font-display text-[20px] leading-[28px] font-semibold text-ink">
+              Inversiones del período
+            </h2>
+            <p className="text-[14px] leading-[20px] text-ink-muted">
+              Se cuentan para el costo por lead y el retorno de Resultados.
+            </p>
+          </div>
+          <div className="whitespace-nowrap text-[13px] leading-[18px] text-ink-muted">
+            Total:{" "}
+            <strong className="tabular-nums text-ink text-[18px] leading-[24px] font-bold">
+              {fmtUsdAr(totalUsd)}
+            </strong>
+          </div>
+        </header>
+
+        <DataTable className="min-w-[720px]">
+          <DataTableHead>
+            <tr>
+              <DataTableHeaderCell className="px-3">Fecha</DataTableHeaderCell>
+              <DataTableHeaderCell className="px-3">
+                Categoría
+              </DataTableHeaderCell>
+              <DataTableHeaderCell className="px-3">
+                Concepto
+              </DataTableHeaderCell>
+              <DataTableHeaderCell className="px-3">
+                Fuente vinculada
+              </DataTableHeaderCell>
+              <DataTableHeaderCell align="right" className="px-3">
+                Monto
+              </DataTableHeaderCell>
+              <DataTableHeaderCell className="px-3 w-[52px]">
+                <span className="sr-only">Acciones</span>
+              </DataTableHeaderCell>
+            </tr>
+          </DataTableHead>
+
+          <DataTableBody>
+            {investments.length === 0 ? (
+              <DataTableRow>
+                <DataTableCell
+                  colSpan={6}
+                  className="py-10 text-center text-[13px] leading-[18px] text-ink-muted"
+                >
+                  No hay inversiones registradas en este período.
+                </DataTableCell>
+              </DataTableRow>
+            ) : (
+              investments.map((inv) => (
+                <DataTableRow key={inv.id} className="whitespace-nowrap">
+                  <DataTableCell className="p-3 text-ink-muted tabular-nums">
+                    {formatShortDateAr(inv.incurred_date)}
+                  </DataTableCell>
+                  <DataTableCell className="p-3">
+                    {CATEGORY_LABELS[inv.category] || inv.category}
+                  </DataTableCell>
+                  <DataTableCell className="p-3 whitespace-normal">
+                    <div className="font-bold text-ink">{inv.concept}</div>
+                    {inv.notes && (
+                      <div className="text-[12px] leading-[16px] text-ink-muted">
+                        {inv.notes}
+                      </div>
+                    )}
+                  </DataTableCell>
+                  <DataTableCell className="p-3">
+                    {inv.source_name || "General"}
+                  </DataTableCell>
+                  <DataTableCell align="right" numeric className="p-3">
+                    {fmtUsdAr(Number(inv.amount_usd))}
+                  </DataTableCell>
+                  <DataTableCell className="p-3 text-right">
+                    <button
+                      type="button"
+                      aria-label={`Eliminar ${inv.concept}`}
+                      onClick={() => setInvestmentToDelete(inv)}
+                      className="inline-flex items-center justify-center w-9 h-9 rounded-sm border border-transparent text-ink-muted hover:bg-danger-bg hover:text-danger-fg cursor-pointer transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    >
+                      <Trash2
+                        className="w-4 h-4"
+                        strokeWidth={1.9}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </DataTableCell>
+                </DataTableRow>
+              ))
+            )}
+          </DataTableBody>
+        </DataTable>
+      </Card>
+
+      {/* Modal: Confirmar eliminación de inversión */}
+      {investmentToDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-investment-title"
+          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
+        >
+          <Card
+            as="div"
+            className="w-full max-w-md rounded-xl shadow-lg p-6 flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3
+                id="delete-investment-title"
+                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
+              >
+                Eliminar inversión
+              </h3>
+              <button
+                type="button"
+                aria-label="Cerrar ventana"
+                disabled={isDeleting}
+                onClick={() => setInvestmentToDelete(null)}
+                className="w-8 h-8 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+              </button>
             </div>
-          </div>
 
-          <div className="sm:col-span-1 flex items-end">
-            <button
-              type="submit"
-              disabled={isSaving}
-              className="w-full flex items-center justify-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 py-2 px-3 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-            >
-              {isSaving ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Plus className="h-3.5 w-3.5" />
-              )}
-              <span>Agregar</span>
-            </button>
-          </div>
-        </div>
-      </form>
+            <p className="text-[14px] leading-[20px] text-ink-muted">
+              Vas a eliminar{" "}
+              <strong className="font-semibold text-ink">
+                {investmentToDelete.concept}
+              </strong>{" "}
+              ({fmtUsdAr(Number(investmentToDelete.amount_usd))}).
+            </p>
 
-      {/* Lista de inversiones */}
-      <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50 font-semibold text-slate-600">
-              <tr>
-                <th className="px-4 py-2.5">Fecha</th>
-                <th className="px-4 py-2.5">Concepto</th>
-                <th className="px-4 py-2.5">Categoría</th>
-                <th className="px-4 py-2.5">Fuente asociada</th>
-                <th className="px-4 py-2.5 text-right">Monto USD</th>
-                <th className="px-4 py-2.5 text-right">Acción</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
-              {investments.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                    No hay inversiones registradas en este período.
-                  </td>
-                </tr>
-              ) : (
-                investments.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-2.5 font-mono text-slate-600">
-                      {String(inv.incurred_date).slice(0, 10)}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="font-semibold text-slate-900">{inv.concept}</div>
-                      {inv.notes && (
-                        <div className="text-[11px] text-slate-400">{inv.notes}</div>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <span className="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                        {CATEGORY_LABELS[inv.category] || inv.category}
-                      </span>
-                    </td>
-                    <td className="px-4 py-2.5 text-slate-600">
-                      {inv.source_name || "General Marketing"}
-                    </td>
-                    <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">
-                      USD {Number(inv.amount_usd).toLocaleString("en-US", {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <button
-                        onClick={() => handleDelete(inv)}
-                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
-                        title="Eliminar gasto"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="secondary"
+                disabled={isDeleting}
+                onClick={() => setInvestmentToDelete(null)}
+              >
+                Cancelar
+              </Button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleConfirmDelete}
+                className="inline-flex items-center justify-center gap-2 h-[var(--control-md)] px-[18px] rounded-md text-[14px] leading-[20px] font-semibold bg-danger-bg text-danger-fg border border-transparent hover:opacity-90 cursor-pointer disabled:opacity-45 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                {isDeleting ? "Eliminando…" : "Eliminar inversión"}
+              </button>
+            </div>
+          </Card>
         </div>
-      </div>
+      )}
     </div>
   );
 }

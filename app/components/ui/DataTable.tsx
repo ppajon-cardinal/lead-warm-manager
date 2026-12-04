@@ -30,16 +30,25 @@ export function DataTableHead({
   );
 }
 
+export interface DataTableHeaderCellProps
+  extends React.ThHTMLAttributes<HTMLTableCellElement> {
+  numeric?: boolean;
+}
+
 export function DataTableHeaderCell({
   className,
+  align,
+  numeric,
   children,
   ...props
-}: React.ThHTMLAttributes<HTMLTableCellElement>) {
+}: DataTableHeaderCellProps) {
   return (
     <th
       scope="col"
       className={cn(
-        "px-4 py-[10px] bg-surface-muted type-overline text-ink-subtle border-b border-border text-left",
+        "px-4 py-[10px] bg-surface-muted type-overline text-ink-subtle border-b border-border",
+        align === "right" ? "text-right" : "text-left",
+        numeric && "tabular-nums",
         className
       )}
       {...props}
@@ -79,13 +88,28 @@ export function DataTableRow({
   );
 }
 
+export interface DataTableCellProps
+  extends React.TdHTMLAttributes<HTMLTableCellElement> {
+  numeric?: boolean;
+}
+
 export function DataTableCell({
   className,
+  align,
+  numeric,
   children,
   ...props
-}: React.TdHTMLAttributes<HTMLTableCellElement>) {
+}: DataTableCellProps) {
   return (
-    <td className={cn("px-4 py-3 align-middle", className)} {...props}>
+    <td
+      className={cn(
+        "px-4 py-3 align-middle",
+        align === "right" && "text-right",
+        numeric && "tabular-nums",
+        className
+      )}
+      {...props}
+    >
       {children}
     </td>
   );
