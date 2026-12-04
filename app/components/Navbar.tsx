@@ -102,7 +102,7 @@ export function Navbar({
   }> = [
     {
       id: "cadences",
-      label: "Cadencias",
+      label: "Secuencias",
       icon: <Workflow className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />,
     },
     {

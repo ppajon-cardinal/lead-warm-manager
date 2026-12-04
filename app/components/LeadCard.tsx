@@ -479,7 +479,7 @@ export function LeadCard({
             onEnrollClick(lead);
           }}
         >
-          Inscribir en cadencia
+          Inscribir en secuencia
         </Button>
       )}
 

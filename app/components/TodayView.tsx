@@ -984,7 +984,7 @@ export function TodayView({
                   Pasos manuales de hoy
                 </h2>
                 <p className="text-[13px] leading-[18px] text-ink-muted">
-                  Marcalos al terminar: la cadencia sigue sola con el próximo paso.
+                  Marcalos al terminar: la secuencia sigue sola con el próximo paso.
                 </p>
               </div>
 

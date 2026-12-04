@@ -790,7 +790,7 @@ export function KanbanBoard({
                   setIsBulkEnrollOpen(true);
                 }}
               >
-                Inscribir en cadencia
+                Inscribir en secuencia
               </Button>
             )}
 
@@ -1056,7 +1056,7 @@ export function KanbanBoard({
                 <DataTableHeaderCell>Agencia</DataTableHeaderCell>
                 <DataTableHeaderCell>Etapa</DataTableHeaderCell>
                 <DataTableHeaderCell>Afinidad</DataTableHeaderCell>
-                <DataTableHeaderCell>Cadencia</DataTableHeaderCell>
+                <DataTableHeaderCell>Secuencia</DataTableHeaderCell>
                 <DataTableHeaderCell>Próximo envío</DataTableHeaderCell>
                 <DataTableHeaderCell>Idioma</DataTableHeaderCell>
               </tr>
@@ -1275,7 +1275,7 @@ export function KanbanBoard({
         </Card>
       )}
 
-      {/* Modal: Inscribir lead individual en cadencia */}
+      {/* Modal: Inscribir lead individual en secuencia */}
       {enrollModalLead && (
         <div
           role="dialog"
@@ -1292,7 +1292,7 @@ export function KanbanBoard({
                 id="modal-enroll-single"
                 className="font-display text-[20px] leading-[28px] font-semibold text-ink"
               >
-                Inscribir en cadencia
+                Inscribir en secuencia
               </h3>
               <button
                 type="button"
@@ -1316,7 +1316,7 @@ export function KanbanBoard({
             </p>
 
             <label className="flex flex-col gap-1.5 text-[13px] leading-[18px]">
-              <span className="font-semibold text-ink">Cadencia</span>
+              <span className="font-semibold text-ink">Secuencia</span>
               <Select
                 value={selectedCadenceId}
                 onChange={(e) => setSelectedCadenceId(e.target.value)}
@@ -1337,14 +1337,14 @@ export function KanbanBoard({
                 Cancelar
               </Button>
               <Button variant="primary" onClick={handleEnrollSubmit}>
-                Inscribir en cadencia
+                Inscribir en secuencia
               </Button>
             </div>
           </Card>
         </div>
       )}
 
-      {/* Modal: Inscripción masiva en cadencia */}
+      {/* Modal: Inscripción masiva en secuencia */}
       {isBulkEnrollOpen && (
         <div
           role="dialog"
@@ -1381,7 +1381,7 @@ export function KanbanBoard({
 
             <label className="flex flex-col gap-1.5 text-[13px] leading-[18px]">
               <span className="font-semibold text-ink">
-                Cadencia de calentamiento
+                Secuencia de calentamiento
               </span>
               <Select
                 value={bulkCadenceId}

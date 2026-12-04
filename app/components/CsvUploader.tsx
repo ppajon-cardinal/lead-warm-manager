@@ -1340,7 +1340,7 @@ export function CsvUploader({
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="cad" className="font-semibold text-ink">
-                Cadencia de calentamiento
+                Secuencia de calentamiento
               </label>
               <Select
                 id="cad"
