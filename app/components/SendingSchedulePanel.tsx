@@ -1,22 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import {
-  Clock,
-  Calendar,
-  Play,
-  FlaskConical,
-  Save,
-  Plus,
-  Loader2,
-  CheckCircle2,
-  AlertTriangle,
-  Pause,
-  Copy,
-  Check,
-  Globe2,
-  X,
-} from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   updateWarmupControls,
   triggerOutreachBatchAction,
@@ -31,22 +15,46 @@ import {
   getArgentinaNowParts,
   isWithinArgentinaSchedule,
 } from "@/lib/schedule";
+import { cn } from "@/lib/utils";
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeaderCell,
+  DataTableRow,
+  Field,
+  Select,
+} from "@/app/components/ui";
+import {
+  AlertTriangle,
+  Check,
+  Clock,
+  Copy,
+  Loader2,
+  Plus,
+  X,
+} from "lucide-react";
 
-interface SendingSchedulePanelProps {
+export interface SendingSchedulePanelProps {
   warmup: WarmupSettingsSummary;
   sources: SourceWithStats[];
   onRefresh: () => Promise<void>;
   onSourcesUpdated?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const DAYS_OF_WEEK = [
-  { id: 1, short: "Lun", letter: "L" },
-  { id: 2, short: "Mar", letter: "M" },
-  { id: 3, short: "Mié", letter: "X" },
-  { id: 4, short: "Jue", letter: "J" },
-  { id: 5, short: "Vie", letter: "V" },
-  { id: 6, short: "Sáb", letter: "S" },
-  { id: 7, short: "Dom", letter: "D" },
+  { id: 1, short: "Lun" },
+  { id: 2, short: "Mar" },
+  { id: 3, short: "Mié" },
+  { id: 4, short: "Jue" },
+  { id: 5, short: "Vie" },
+  { id: 6, short: "Sáb" },
+  { id: 7, short: "Dom" },
 ];
 
 function toggleDay(days: number[], dayId: number): number[] {
@@ -57,22 +65,56 @@ function toggleDay(days: number[], dayId: number): number[] {
   return [...days, dayId].sort((a, b) => a - b);
 }
 
+function formatDaysLabel(days: number[]): string {
+  const sorted = [...days].sort((a, b) => a - b);
+  const key = sorted.join(",");
+  if (key === "1,2,3,4,5") return "Lun a Vie";
+  if (key === "1,2,3,4,5,6") return "Lun a Sáb";
+  if (key === "1,2,3,4,5,6,7") return "Todos los días";
+  return sorted
+    .map((id) => DAYS_OF_WEEK.find((d) => d.id === id)?.short || String(id))
+    .join(", ");
+}
+
+function fmtIntAr(val: number): string {
+  return val.toLocaleString("es-AR");
+}
+
+function formatArgNowHuman(): string {
+  try {
+    return new Date().toLocaleString("es-AR", {
+      timeZone: "America/Argentina/Buenos_Aires",
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  } catch {
+    return getArgentinaNowParts().dateTimeStr;
+  }
+}
+
 export function SendingSchedulePanel({
   warmup,
   sources,
   onRefresh,
   onSourcesUpdated,
+  onDirtyChange,
 }: SendingSchedulePanelProps) {
-  const [argClock, setArgClock] = useState(() => getArgentinaNowParts());
+  const [argNowLabel, setArgNowLabel] = useState<string>(() =>
+    formatArgNowHuman()
+  );
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setArgClock(getArgentinaNowParts());
+      setArgNowLabel(formatArgNowHuman());
     }, 30000);
     return () => clearInterval(timer);
   }, []);
 
-  // Estado editable global
+  // Estado editable: Agenda general
   const [senderEmail, setSenderEmail] = useState(warmup.sender_email);
   const [globalDays, setGlobalDays] = useState<number[]>(warmup.active_days);
   const [globalStart, setGlobalStart] = useState(warmup.send_window_start);
@@ -84,26 +126,21 @@ export function SendingSchedulePanel({
   const [maxDelay, setMaxDelay] = useState(warmup.max_delay_seconds);
   const [maxBounce, setMaxBounce] = useState(warmup.max_bounce_rate_pct);
   const [sendPlainText, setSendPlainText] = useState(warmup.send_plain_text);
-  const [includeUnsubscribe, setIncludeUnsubscribe] = useState(warmup.include_unsubscribe_footer);
+  const [includeUnsubscribe, setIncludeUnsubscribe] = useState(
+    warmup.include_unsubscribe_footer
+  );
   const [isSavingGlobal, setIsSavingGlobal] = useState(false);
-  const [testSkipDelay, setTestSkipDelay] = useState(false);
 
-  // Estado editable por base
-  const [baseDrafts, setBaseDrafts] = useState<
-    Record<
-      string,
-      {
-        use_custom_schedule: boolean;
-        active_days: number[];
-        send_window_start: string;
-        send_window_end: string;
-        is_sending_paused: boolean;
-      }
-    >
-  >({});
-  const [savingBaseId, setSavingBaseId] = useState<string | null>(null);
+  // Modal: Editar horario de una base
+  const [editingBase, setEditingBase] = useState<SourceWithStats | null>(null);
+  const [baseCustom, setBaseCustom] = useState(false);
+  const [baseDays, setBaseDays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [baseStart, setBaseStart] = useState("09:00");
+  const [baseEnd, setBaseEnd] = useState("18:00");
+  const [basePaused, setBasePaused] = useState(false);
+  const [isSavingBase, setIsSavingBase] = useState(false);
 
-  // Nueva Base Modal
+  // Modal: Nueva base
   const [isNewBaseOpen, setIsNewBaseOpen] = useState(false);
   const [newBaseName, setNewBaseName] = useState("");
   const [newBaseDesc, setNewBaseDesc] = useState("");
@@ -114,12 +151,31 @@ export function SendingSchedulePanel({
   const [newBaseEnd, setNewBaseEnd] = useState("18:00");
   const [isCreatingBase, setIsCreatingBase] = useState(false);
 
-  // Prueba / ejecución manual
+  // Probar tanda
   const [isRunningBatch, setIsRunningBatch] = useState(false);
-  const [batchOutput, setBatchOutput] = useState<any>(null);
-  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [isConfirmRealBatchOpen, setIsConfirmRealBatchOpen] = useState(false);
+  const [testSkipDelay, setTestSkipDelay] = useState(false);
+  const [batchOutput, setBatchOutput] = useState<{
+    dryRun?: boolean;
+    argTime?: string;
+    message?: string;
+    processed?: number;
+    skippedByScheduleCount?: number;
+    results?: Array<{
+      status: string;
+      leadEmail: string;
+      baseName: string;
+      note?: string;
+    }>;
+  } | null>(null);
+
+  const [feedback, setFeedback] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
   const [copiedCron, setCopiedCron] = useState(false);
 
+  // Sincronizar cuando se refresca warmup desde DB
   useEffect(() => {
     setSenderEmail(warmup.sender_email);
     setGlobalDays(warmup.active_days);
@@ -135,84 +191,150 @@ export function SendingSchedulePanel({
     setIncludeUnsubscribe(warmup.include_unsubscribe_footer);
   }, [warmup]);
 
+  const isGlobalDirty = useMemo(() => {
+    const daysA = [...globalDays].sort((a, b) => a - b).join(",");
+    const daysB = [...(warmup.active_days || [])]
+      .sort((a, b) => a - b)
+      .join(",");
+    return (
+      senderEmail.trim() !== warmup.sender_email.trim() ||
+      daysA !== daysB ||
+      globalStart !== warmup.send_window_start ||
+      globalEnd !== warmup.send_window_end ||
+      Number(dailyLimit) !== Number(warmup.current_daily_limit) ||
+      Number(batchSize) !== Number(warmup.batch_size) ||
+      Number(minInterval) !== Number(warmup.min_interval_minutes) ||
+      Number(minDelay) !== Number(warmup.min_delay_seconds) ||
+      Number(maxDelay) !== Number(warmup.max_delay_seconds) ||
+      Number(maxBounce) !== Number(warmup.max_bounce_rate_pct) ||
+      Boolean(sendPlainText) !== Boolean(warmup.send_plain_text) ||
+      Boolean(includeUnsubscribe) !== Boolean(warmup.include_unsubscribe_footer)
+    );
+  }, [
+    senderEmail,
+    globalDays,
+    globalStart,
+    globalEnd,
+    dailyLimit,
+    batchSize,
+    minInterval,
+    minDelay,
+    maxDelay,
+    maxBounce,
+    sendPlainText,
+    includeUnsubscribe,
+    warmup,
+  ]);
+
   useEffect(() => {
-    const nextDrafts: typeof baseDrafts = {};
-    for (const s of sources) {
-      nextDrafts[s.id] = {
-        use_custom_schedule: Boolean(s.use_custom_schedule),
-        active_days:
-          Array.isArray(s.active_days) && s.active_days.length > 0
-            ? s.active_days
-            : [1, 2, 3, 4, 5],
-        send_window_start: s.send_window_start || "09:00",
-        send_window_end: s.send_window_end || "18:00",
-        is_sending_paused: Boolean(s.is_sending_paused),
-      };
-    }
-    setBaseDrafts(nextDrafts);
-  }, [sources]);
+    onDirtyChange?.(isGlobalDirty);
+  }, [isGlobalDirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!isGlobalDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isGlobalDirty]);
+
+  const handleDiscardGlobal = () => {
+    setSenderEmail(warmup.sender_email);
+    setGlobalDays(warmup.active_days);
+    setGlobalStart(warmup.send_window_start);
+    setGlobalEnd(warmup.send_window_end);
+    setDailyLimit(warmup.current_daily_limit);
+    setBatchSize(warmup.batch_size);
+    setMinInterval(warmup.min_interval_minutes);
+    setMinDelay(warmup.min_delay_seconds);
+    setMaxDelay(warmup.max_delay_seconds);
+    setMaxBounce(warmup.max_bounce_rate_pct);
+    setSendPlainText(warmup.send_plain_text);
+    setIncludeUnsubscribe(warmup.include_unsubscribe_footer);
+    setFeedback(null);
+  };
 
   const handleSaveGlobal = async () => {
     setIsSavingGlobal(true);
     setFeedback(null);
-    const res = await updateWarmupControls({
-      senderEmail,
-      dailyLimit,
-      activeDays: globalDays,
-      sendWindowStart: globalStart,
-      sendWindowEnd: globalEnd,
-      batchSize,
-      minIntervalMinutes: minInterval,
-      minDelaySeconds: minDelay,
-      maxDelaySeconds: maxDelay,
-      maxBounceRatePct: maxBounce,
-      sendPlainText,
-      includeUnsubscribeFooter: includeUnsubscribe,
-    });
-    setIsSavingGlobal(false);
-    if (res.success) {
-      setFeedback({
-        type: "ok",
-        text: "Agenda global y parámetros de calentamiento guardados (hora Argentina).",
+    try {
+      const res = await updateWarmupControls({
+        senderEmail: senderEmail.trim(),
+        dailyLimit,
+        activeDays: globalDays,
+        sendWindowStart: globalStart,
+        sendWindowEnd: globalEnd,
+        batchSize,
+        minIntervalMinutes: minInterval,
+        minDelaySeconds: minDelay,
+        maxDelaySeconds: maxDelay,
+        maxBounceRatePct: maxBounce,
+        sendPlainText,
+        includeUnsubscribeFooter: includeUnsubscribe,
       });
-      await onRefresh();
-    } else {
-      setFeedback({ type: "err", text: res.error || "Error al guardar." });
+
+      if (res.success) {
+        setFeedback({
+          type: "ok",
+          text: "Agenda general guardada.",
+        });
+        await onRefresh();
+      } else {
+        setFeedback({
+          type: "err",
+          text: res.error || "No se pudo guardar la agenda general.",
+        });
+      }
+    } finally {
+      setIsSavingGlobal(false);
     }
   };
 
-  const handleSaveBase = async (sourceId: string) => {
-    const draft = baseDrafts[sourceId];
-    if (!draft) return;
-    setSavingBaseId(sourceId);
+  const handleOpenEditBase = (src: SourceWithStats) => {
+    setEditingBase(src);
+    setBaseCustom(Boolean(src.use_custom_schedule));
+    setBaseDays(
+      Array.isArray(src.active_days) && src.active_days.length > 0
+        ? src.active_days
+        : [1, 2, 3, 4, 5]
+    );
+    setBaseStart(src.send_window_start || "09:00");
+    setBaseEnd(src.send_window_end || "18:00");
+    setBasePaused(Boolean(src.is_sending_paused));
+  };
+
+  const handleSaveBaseModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBase) return;
+    setIsSavingBase(true);
     setFeedback(null);
-    const res = await updateLeadSourceSchedule(sourceId, draft);
-    setSavingBaseId(null);
-    if (res.success) {
-      setFeedback({ type: "ok", text: "Horario de base actualizado." });
-      await onRefresh();
-      onSourcesUpdated?.();
-    } else {
-      setFeedback({ type: "err", text: res.error || "Error al actualizar base." });
-    }
-  };
+    try {
+      const res = await updateLeadSourceSchedule(editingBase.id, {
+        use_custom_schedule: baseCustom,
+        active_days: baseDays,
+        send_window_start: baseStart,
+        send_window_end: baseEnd,
+        is_sending_paused: basePaused,
+      });
 
-  const handleToggleBasePause = async (sourceId: string) => {
-    const draft = baseDrafts[sourceId];
-    if (!draft) return;
-    const nextPaused = !draft.is_sending_paused;
-    setBaseDrafts((prev) => ({
-      ...prev,
-      [sourceId]: { ...draft, is_sending_paused: nextPaused },
-    }));
-    setSavingBaseId(sourceId);
-    const res = await updateLeadSourceSchedule(sourceId, {
-      is_sending_paused: nextPaused,
-    });
-    setSavingBaseId(null);
-    if (res.success) {
-      await onRefresh();
-      onSourcesUpdated?.();
+      if (res.success) {
+        setEditingBase(null);
+        setFeedback({
+          type: "ok",
+          text: `Horario de «${editingBase.name}» actualizado.`,
+        });
+        await onRefresh();
+        onSourcesUpdated?.();
+      } else {
+        setFeedback({
+          type: "err",
+          text: res.error || "No se pudo actualizar la base.",
+        });
+      }
+    } finally {
+      setIsSavingBase(false);
     }
   };
 
@@ -220,778 +342,1035 @@ export function SendingSchedulePanel({
     e.preventDefault();
     setIsCreatingBase(true);
     setFeedback(null);
-    const res = await createLeadSource({
-      name: newBaseName,
-      description: newBaseDesc,
-      annual_cost_usd: Number(newBaseCost) || 0,
-      use_custom_schedule: newBaseCustom,
-      active_days: newBaseDays,
-      send_window_start: newBaseStart,
-      send_window_end: newBaseEnd,
-    });
-    setIsCreatingBase(false);
-    if (res.success) {
-      setIsNewBaseOpen(false);
-      setNewBaseName("");
-      setNewBaseDesc("");
-      setNewBaseCost("0");
-      setFeedback({ type: "ok", text: `Base "${res.data?.name}" creada.` });
-      await onRefresh();
-      onSourcesUpdated?.();
-    } else {
-      setFeedback({ type: "err", text: res.error || "No se pudo crear la base." });
+    try {
+      const res = await createLeadSource({
+        name: newBaseName.trim(),
+        description: newBaseDesc.trim(),
+        annual_cost_usd: Number(newBaseCost) || 0,
+        use_custom_schedule: newBaseCustom,
+        active_days: newBaseDays,
+        send_window_start: newBaseStart,
+        send_window_end: newBaseEnd,
+      });
+
+      if (res.success) {
+        setIsNewBaseOpen(false);
+        setNewBaseName("");
+        setNewBaseDesc("");
+        setNewBaseCost("0");
+        setFeedback({
+          type: "ok",
+          text: `Base «${res.data?.name || newBaseName}» creada.`,
+        });
+        await onRefresh();
+        onSourcesUpdated?.();
+      } else {
+        setFeedback({
+          type: "err",
+          text: res.error || "No se pudo crear la base.",
+        });
+      }
+    } finally {
+      setIsCreatingBase(false);
     }
   };
 
-  const handleRunBatch = async (dryRun: boolean, force: boolean) => {
-    if (
-      !dryRun &&
-      !confirm(
-        "¿Confirmás ejecutar una tanda real ahora? Se enviarán correos reales según la ventana horaria y cuota."
-      )
-    ) {
-      return;
-    }
+  const executeBatch = async (dryRun: boolean) => {
+    setIsConfirmRealBatchOpen(false);
     setIsRunningBatch(true);
     setBatchOutput(null);
-    const res = await triggerOutreachBatchAction({
-      dryRun,
-      force,
-      skipDelay: dryRun ? true : testSkipDelay,
-    });
-    setIsRunningBatch(false);
-    if (res.success) {
-      setBatchOutput(res.summary);
-      if (!dryRun) await onRefresh();
-    } else {
-      setFeedback({ type: "err", text: res.error || "Error al ejecutar tanda." });
+    setFeedback(null);
+    try {
+      const res = await triggerOutreachBatchAction({
+        dryRun,
+        force: false,
+        skipDelay: dryRun ? true : testSkipDelay,
+      });
+      if (res.success) {
+        setBatchOutput(res.summary);
+        if (!dryRun) {
+          await onRefresh();
+        }
+      } else {
+        setFeedback({
+          type: "err",
+          text: res.error || "No se pudo ejecutar la tanda.",
+        });
+      }
+    } finally {
+      setIsRunningBatch(false);
     }
   };
 
   const cronCmd =
     'wget -qO- --header="Authorization: Bearer $CRON_SECRET" "http://127.0.0.1:3000/api/cron/process-cadences"';
 
-  const handleCopyCron = () => {
-    navigator.clipboard.writeText(cronCmd);
-    setCopiedCron(true);
-    setTimeout(() => setCopiedCron(false), 2000);
+  const handleCopyCron = async () => {
+    try {
+      await navigator.clipboard.writeText(cronCmd);
+      setCopiedCron(true);
+      setTimeout(() => setCopiedCron(false), 2000);
+    } catch {
+      // ignore
+    }
   };
 
-  const globalWindowCheck = isWithinArgentinaSchedule({
-    active_days: globalDays,
-    send_window_start: globalStart,
-    send_window_end: globalEnd,
-  });
-
   return (
-    <div className="space-y-4">
-      {/* Reloj Argentina + Acciones Rápidas */}
-      <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-indigo-600 p-2 text-white">
-            <Clock className="h-5 w-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-slate-900">
-                Hora actual Argentina (UTC-3): {argClock.dateTimeStr}
-              </span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold border ${
-                  warmup.is_paused
-                    ? "bg-amber-50 text-amber-800 border-amber-200"
-                    : globalWindowCheck.allowed
-                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                      : "bg-slate-100 text-slate-600 border-slate-200"
-                }`}
-              >
-                {warmup.is_paused
-                  ? "Pausado Global"
-                  : globalWindowCheck.allowed
-                    ? "Ventana Global Abierta"
-                    : "Ventana Global Cerrada"}
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-600 mt-0.5">
-              Todas las ventanas horarias se configuran en <strong>hora Argentina</strong>. Si cargás un horario nocturno (ej. <code>22:00</code> a <code>05:00</code>), el sistema cruza la medianoche automáticamente (ideal para Asia/Oceanía).
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer bg-white border border-indigo-200 rounded-lg px-2.5 py-1.5">
-            <input
-              type="checkbox"
-              checked={testSkipDelay}
-              onChange={(e) => setTestSkipDelay(e.target.checked)}
-              className="rounded border-slate-300 text-indigo-600"
-            />
-            <span>Sin espera entre mails (prueba rápida)</span>
-          </label>
-
-          <button
-            disabled={isRunningBatch}
-            onClick={() => handleRunBatch(true, false)}
-            className="flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-white hover:bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 cursor-pointer disabled:opacity-50"
-          >
-            {isRunningBatch ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <FlaskConical className="h-3.5 w-3.5" />
-            )}
-            <span>Simular Tanda (Dry Run)</span>
-          </button>
-
-          <button
-            disabled={isRunningBatch}
-            onClick={() => handleRunBatch(false, false)}
-            className="flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-          >
-            <Play className="h-3.5 w-3.5" />
-            <span>Ejecutar Tanda Ahora</span>
-          </button>
-        </div>
+    <div className="flex flex-col gap-6">
+      {/* Aviso fijo de hora Argentina */}
+      <div className="flex items-center gap-2.5 px-4 py-3 rounded-lg bg-info-bg text-info-fg text-[14px] leading-[20px]">
+        <Clock
+          className="w-4 h-4 shrink-0"
+          strokeWidth={1.9}
+          aria-hidden="true"
+        />
+        <span>
+          Todos los horarios son en hora Argentina (UTC-3). Ahora:{" "}
+          {argNowLabel}.
+        </span>
       </div>
 
       {feedback && (
         <div
-          className={`rounded-xl border px-4 py-2.5 flex items-center justify-between text-xs font-medium ${
+          role={feedback.type === "err" ? "alert" : "status"}
+          className={cn(
+            "px-4 py-3 rounded-md text-[13px] leading-[18px] flex items-center justify-between gap-3",
             feedback.type === "ok"
-              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-              : "bg-rose-50 border-rose-200 text-rose-800"
-          }`}
+              ? "bg-success-bg text-success-fg"
+              : "bg-danger-bg text-danger-fg"
+          )}
         >
           <div className="flex items-center gap-2">
             {feedback.type === "ok" ? (
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              <Check
+                className="w-4 h-4 shrink-0"
+                strokeWidth={2}
+                aria-hidden="true"
+              />
             ) : (
-              <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+              <AlertTriangle
+                className="w-4 h-4 shrink-0"
+                strokeWidth={1.9}
+                aria-hidden="true"
+              />
             )}
             <span>{feedback.text}</span>
           </div>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600">
-            <X className="h-3.5 w-3.5" />
+          <button
+            type="button"
+            aria-label="Cerrar aviso"
+            onClick={() => setFeedback(null)}
+            className="w-7 h-7 rounded-sm inline-flex items-center justify-center hover:opacity-80 cursor-pointer"
+          >
+            <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
           </button>
         </div>
       )}
 
-      {batchOutput && (
-        <div className="rounded-xl border border-slate-200 bg-slate-900 text-slate-100 p-4 text-xs space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-indigo-300">
-              Resultado de ejecución ({batchOutput.dryRun ? "SIMULACIÓN" : "REAL"}) — {batchOutput.argTime}
-            </span>
-            <button
-              onClick={() => setBatchOutput(null)}
-              className="text-slate-400 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          {batchOutput.message && <p className="text-slate-300">{batchOutput.message}</p>}
-          <p className="text-slate-400">
-            Procesados: <strong className="text-white">{batchOutput.processed ?? 0}</strong> ·
-            Omitidos por ventana horaria/pausa de base:{" "}
-            <strong className="text-white">{batchOutput.skippedByScheduleCount ?? 0}</strong>
-          </p>
-          {Array.isArray(batchOutput.results) && batchOutput.results.length > 0 && (
-            <div className="max-h-40 overflow-y-auto space-y-1 pt-1 border-t border-slate-800 font-mono text-[11px]">
-              {batchOutput.results.map((r: any, idx: number) => (
-                <div key={idx} className="flex flex-wrap gap-2">
-                  <span className="text-emerald-400">[{r.status}]</span>
-                  <span>{r.leadEmail}</span>
-                  <span className="text-slate-400">({r.baseName})</span>
-                  {r.note && <span className="text-slate-500">— {r.note}</span>}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Configuración Global */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-2xs space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+      {/* Agenda general */}
+      <Card
+        as="section"
+        aria-label="Agenda general"
+        className="p-6 flex flex-col gap-6"
+      >
+        <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-indigo-600" />
-              Agenda Global por Defecto & Parámetros de Warmup (Hora Argentina)
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Aplica a todos los contactos cuya base use &quot;Horario Global&quot; o no tenga base asignada.
+            <h2 className="font-display text-[20px] leading-[28px] font-semibold text-ink">
+              Agenda general
+            </h2>
+            <p className="text-[14px] leading-[20px] text-ink-muted">
+              Vale para todas las bases que usan el horario general y para los
+              contactos sin base.
             </p>
           </div>
-          <button
-            disabled={isSavingGlobal}
-            onClick={handleSaveGlobal}
-            className="flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-          >
-            {isSavingGlobal ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Save className="h-3.5 w-3.5" />
-            )}
-            <span>Guardar Agenda Global</span>
-          </button>
+          {isGlobalDirty && (
+            <span className="text-[13px] leading-[18px] text-ink-muted">
+              Cambios sin guardar
+            </span>
+          )}
+        </header>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-5 items-start">
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink md:col-span-2">
+            <span>Remitente</span>
+            <Field
+              type="text"
+              value={senderEmail}
+              onChange={(e) => setSenderEmail(e.target.value)}
+              placeholder="info@latincoming.com"
+              className="font-normal"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Desde (hora Argentina)</span>
+            <Field
+              type="time"
+              value={globalStart}
+              onChange={(e) => setGlobalStart(e.target.value)}
+              className="font-normal tabular-nums"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Hasta (hora Argentina)</span>
+            <Field
+              type="time"
+              value={globalEnd}
+              onChange={(e) => setGlobalEnd(e.target.value)}
+              className="font-normal tabular-nums"
+            />
+            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+              Admite horarios nocturnos, por ejemplo 22:00 a 05:00.
+            </span>
+          </label>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Remitente, Días y Horarios */}
-          <div className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/70 p-4">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Remitente Resend (From — debe usar dominio verificado)
-              </label>
-              <input
-                type="text"
-                value={senderEmail}
-                onChange={(e) => setSenderEmail(e.target.value)}
-                placeholder='Santiago <santiago@tripssouthamerica.com>'
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1.5">
-                Días hábiles de envío (ART)
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {DAYS_OF_WEEK.map((d) => {
-                  const active = globalDays.includes(d.id);
-                  return (
-                    <button
-                      key={d.id}
-                      type="button"
-                      onClick={() => setGlobalDays(toggleDay(globalDays, d.id))}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer transition-colors ${
-                        active
-                          ? "bg-indigo-600 text-white border-indigo-600"
-                          : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
-                      }`}
-                    >
-                      {d.short}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Ventana desde (ART)
-                </label>
-                <input
-                  type="time"
-                  value={globalStart}
-                  onChange={(e) => setGlobalStart(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Ventana hasta (ART)
-                </label>
-                <input
-                  type="time"
-                  value={globalEnd}
-                  onChange={(e) => setGlobalEnd(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900"
-                />
-              </div>
-            </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] leading-[18px] font-semibold text-ink">
+            Días de envío
+          </span>
+          <div
+            role="group"
+            aria-label="Días de envío"
+            className="flex flex-wrap gap-1.5"
+          >
+            {DAYS_OF_WEEK.map((d) => {
+              const active = globalDays.includes(d.id);
+              return (
+                <button
+                  key={d.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setGlobalDays(toggleDay(globalDays, d.id))}
+                  className={cn("day-chip", active && "day-chip-active")}
+                >
+                  {d.short}
+                </button>
+              );
+            })}
           </div>
+        </div>
 
-          {/* Tandas, Límites y Delays */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-4 text-xs">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Tope diario (1–30)
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={30}
-                value={dailyLimit}
-                onChange={(e) => setDailyLimit(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
-              />
-            </div>
+        <hr className="border-0 border-t border-border" />
 
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Emails por tanda
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={15}
-                value={batchSize}
-                onChange={(e) => setBatchSize(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
-              />
-            </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5 items-start">
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Tope diario</span>
+            <Field
+              type="number"
+              min={1}
+              max={30}
+              value={dailyLimit}
+              onChange={(e) => setDailyLimit(Number(e.target.value))}
+              className="font-normal tabular-nums"
+            />
+            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+              De 1 a 30 correos por día
+            </span>
+          </label>
 
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Intervalo tandas (min)
-              </label>
-              <input
-                type="number"
-                min={5}
-                max={480}
-                value={minInterval}
-                onChange={(e) => setMinInterval(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
-              />
-            </div>
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Correos por tanda</span>
+            <Field
+              type="number"
+              min={1}
+              max={15}
+              value={batchSize}
+              onChange={(e) => setBatchSize(Number(e.target.value))}
+              className="font-normal tabular-nums"
+            />
+          </label>
 
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Delay mín (seg)
-              </label>
-              <input
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Minutos entre tandas</span>
+            <Field
+              type="number"
+              min={5}
+              max={480}
+              value={minInterval}
+              onChange={(e) => setMinInterval(Number(e.target.value))}
+              className="font-normal tabular-nums"
+            />
+          </label>
+
+          <div className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Pausa entre correos (seg.)</span>
+            <div className="flex items-center gap-2">
+              <Field
                 type="number"
+                aria-label="Pausa mínima en segundos"
                 min={10}
                 max={300}
                 value={minDelay}
                 onChange={(e) => setMinDelay(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
+                className="font-normal tabular-nums"
               />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Delay máx (seg)
-              </label>
-              <input
+              <span className="font-normal text-ink-muted">a</span>
+              <Field
                 type="number"
+                aria-label="Pausa máxima en segundos"
                 min={15}
                 max={600}
                 value={maxDelay}
                 onChange={(e) => setMaxDelay(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
+                className="font-normal tabular-nums"
               />
             </div>
+            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+              Evita que parezca un envío masivo
+            </span>
+          </div>
 
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Límite de rebote (%)</span>
+            <Field
+              type="number"
+              step="0.5"
+              min={0.5}
+              max={10}
+              value={maxBounce}
+              onChange={(e) => setMaxBounce(Number(e.target.value))}
+              className="font-normal tabular-nums"
+            />
+            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+              Pausa automática si se supera
+            </span>
+          </label>
+        </div>
+
+        <hr className="border-0 border-t border-border" />
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          <div className="flex gap-3 items-start">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={sendPlainText}
+              aria-labelledby="sw-plain-title"
+              onClick={() => setSendPlainText((prev) => !prev)}
+              className={cn(
+                "toggle-switch mt-0.5",
+                sendPlainText && "toggle-switch-on"
+              )}
+            >
+              <span className="toggle-switch-thumb" />
+            </button>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                Circuit Breaker (% reb)
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min={0.5}
-                max={10}
-                value={maxBounce}
-                onChange={(e) => setMaxBounce(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
-              />
+              <div
+                id="sw-plain-title"
+                className="text-[14px] leading-[20px] font-semibold text-ink"
+              >
+                Texto plano, 1 a 1
+              </div>
+              <div className="text-[12px] leading-[16px] text-ink-muted">
+                Sin diseño: llega más a la bandeja principal.
+              </div>
             </div>
+          </div>
 
-            <div className="col-span-2 sm:col-span-3 pt-2 border-t border-slate-200/80 space-y-2">
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={sendPlainText}
-                  onChange={(e) => setSendPlainText(e.target.checked)}
-                  className="rounded border-slate-300 text-indigo-600"
-                />
-                <span>
-                  Enviar en <strong>Texto Plano 1 a 1</strong> (sin HTML ni imágenes — máxima llegada a bandeja Principal)
-                </span>
-              </label>
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includeUnsubscribe}
-                  onChange={(e) => setIncludeUnsubscribe(e.target.checked)}
-                  className="rounded border-slate-300 text-indigo-600"
-                />
-                <span>
-                  Agregar cabecera/pie <code>List-Unsubscribe</code> (desactivado = conversación humana 1 a 1)
-                </span>
-              </label>
+          <div className="flex gap-3 items-start">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={includeUnsubscribe}
+              aria-labelledby="sw-unsub-title"
+              onClick={() => setIncludeUnsubscribe((prev) => !prev)}
+              className={cn(
+                "toggle-switch mt-0.5",
+                includeUnsubscribe && "toggle-switch-on"
+              )}
+            >
+              <span className="toggle-switch-thumb" />
+            </button>
+            <div>
+              <div
+                id="sw-unsub-title"
+                className="text-[14px] leading-[20px] font-semibold text-ink"
+              >
+                Pie para darse de baja
+              </div>
+              <div className="text-[12px] leading-[16px] text-ink-muted">
+                Agrega el enlace de baja a cada correo.
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* Horarios por Base */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Globe2 className="h-4 w-4 text-indigo-600" />
-              Agenda por Base / Mercado (Hora Argentina)
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Definí ventanas horarias distintas por base (ej. Brasil 09:00–17:00 ART, Sudeste Asiático 22:00–05:00 ART).
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            variant="secondary"
+            size="lg"
+            disabled={!isGlobalDirty || isSavingGlobal}
+            onClick={handleDiscardGlobal}
+          >
+            Descartar cambios
+          </Button>
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={isSavingGlobal}
+            onClick={handleSaveGlobal}
+          >
+            {isSavingGlobal && (
+              <Loader2
+                className="w-4 h-4 shrink-0 animate-spin"
+                strokeWidth={1.9}
+                aria-hidden="true"
+              />
+            )}
+            {isSavingGlobal ? "Guardando…" : "Guardar agenda general"}
+          </Button>
+        </div>
+      </Card>
+
+      {/* Agenda por base o mercado */}
+      <Card as="section" className="p-0 overflow-hidden">
+        <header className="flex flex-wrap gap-3 justify-between items-center px-6 pt-5 pb-4">
+          <div className="flex-1 min-w-[240px]">
+            <h2 className="font-display text-[20px] leading-[28px] font-semibold text-ink">
+              Agenda por base o mercado
+            </h2>
+            <p className="text-[14px] leading-[20px] text-ink-muted">
+              Si un mercado necesita otro horario, definilo acá. El resto usa la
+              agenda general.
             </p>
           </div>
-          <button
+
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => setIsNewBaseOpen(true)}
-            className="flex items-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
           >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Nueva Base / Mercado</span>
-          </button>
-        </div>
+            <Plus
+              className="w-4 h-4 shrink-0"
+              strokeWidth={1.9}
+              aria-hidden="true"
+            />
+            Nueva base
+          </Button>
+        </header>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-semibold">
-              <tr>
-                <th className="px-4 py-2.5">Base / Fuente</th>
-                <th className="px-4 py-2.5">Modo Horario</th>
-                <th className="px-4 py-2.5">Días (ART)</th>
-                <th className="px-4 py-2.5">Ventana (ART)</th>
-                <th className="px-4 py-2.5">Estado Ahora</th>
-                <th className="px-4 py-2.5 text-right">Acciones</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {sources.map((src) => {
-                const draft = baseDrafts[src.id];
-                if (!draft) return null;
+        <DataTable className="min-w-[820px]">
+          <DataTableHead>
+            <tr>
+              <DataTableHeaderCell>Base</DataTableHeaderCell>
+              <DataTableHeaderCell>Horario</DataTableHeaderCell>
+              <DataTableHeaderCell>Días</DataTableHeaderCell>
+              <DataTableHeaderCell>Ventana (ART)</DataTableHeaderCell>
+              <DataTableHeaderCell>Estado ahora</DataTableHeaderCell>
+              <DataTableHeaderCell align="right">
+                <span className="sr-only">Acciones</span>
+              </DataTableHeaderCell>
+            </tr>
+          </DataTableHead>
 
-                const effectiveConfig = draft.use_custom_schedule
-                  ? {
-                      active_days: draft.active_days,
-                      send_window_start: draft.send_window_start,
-                      send_window_end: draft.send_window_end,
-                    }
-                  : {
-                      active_days: globalDays,
-                      send_window_start: globalStart,
-                      send_window_end: globalEnd,
-                    };
+          <DataTableBody>
+            {sources.length === 0 ? (
+              <DataTableRow>
+                <DataTableCell
+                  colSpan={6}
+                  className="py-10 text-center text-[13px] leading-[18px] text-ink-muted"
+                >
+                  Todavía no creaste bases o mercados personalizados.
+                </DataTableCell>
+              </DataTableRow>
+            ) : (
+              sources.map((src) => {
+                const isCustom = Boolean(src.use_custom_schedule);
+                const effDays =
+                  isCustom &&
+                  Array.isArray(src.active_days) &&
+                  src.active_days.length > 0
+                    ? src.active_days
+                    : globalDays;
+                const effStart = isCustom
+                  ? src.send_window_start || "09:00"
+                  : globalStart;
+                const effEnd = isCustom
+                  ? src.send_window_end || "18:00"
+                  : globalEnd;
 
-                const windowCheck = isWithinArgentinaSchedule(effectiveConfig);
-                const isSavingThis = savingBaseId === src.id;
+                const windowCheck = isWithinArgentinaSchedule({
+                  active_days: effDays,
+                  send_window_start: effStart,
+                  send_window_end: effEnd,
+                });
+
+                const isPaused =
+                  Boolean(src.is_sending_paused) || warmup.is_paused;
 
                 return (
-                  <tr key={src.id} className="hover:bg-slate-50/60">
-                    <td className="px-4 py-3">
-                      <p className="font-semibold text-slate-900">{src.name}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {src.totalLeads} leads · {src.inSequenceLeads} en secuencia
-                      </p>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <select
-                        value={draft.use_custom_schedule ? "custom" : "global"}
-                        onChange={(e) =>
-                          setBaseDrafts((prev) => ({
-                            ...prev,
-                            [src.id]: {
-                              ...draft,
-                              use_custom_schedule: e.target.value === "custom",
-                            },
-                          }))
-                        }
-                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 cursor-pointer"
-                      >
-                        <option value="global">Usar Horario Global</option>
-                        <option value="custom">Horario Propio (ART)</option>
-                      </select>
-                    </td>
-
-                    <td className="px-4 py-3">
-                      {draft.use_custom_schedule ? (
-                        <div className="flex gap-1">
-                          {DAYS_OF_WEEK.map((d) => {
-                            const active = draft.active_days.includes(d.id);
-                            return (
-                              <button
-                                key={d.id}
-                                type="button"
-                                onClick={() =>
-                                  setBaseDrafts((prev) => ({
-                                    ...prev,
-                                    [src.id]: {
-                                      ...draft,
-                                      active_days: toggleDay(draft.active_days, d.id),
-                                    },
-                                  }))
-                                }
-                                title={d.short}
-                                className={`w-6 h-6 rounded text-[10px] font-bold border cursor-pointer ${
-                                  active
-                                    ? "bg-indigo-600 text-white border-indigo-600"
-                                    : "bg-white text-slate-500 border-slate-200"
-                                }`}
-                              >
-                                {d.letter}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-slate-400">Hereda global</span>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3">
-                      {draft.use_custom_schedule ? (
-                        <div className="flex items-center gap-1.5">
-                          <input
-                            type="time"
-                            value={draft.send_window_start}
-                            onChange={(e) =>
-                              setBaseDrafts((prev) => ({
-                                ...prev,
-                                [src.id]: {
-                                  ...draft,
-                                  send_window_start: e.target.value,
-                                },
-                              }))
-                            }
-                            className="rounded border border-slate-200 px-1.5 py-1 text-[11px] font-semibold text-slate-800"
-                          />
-                          <span className="text-slate-400">–</span>
-                          <input
-                            type="time"
-                            value={draft.send_window_end}
-                            onChange={(e) =>
-                              setBaseDrafts((prev) => ({
-                                ...prev,
-                                [src.id]: {
-                                  ...draft,
-                                  send_window_end: e.target.value,
-                                },
-                              }))
-                            }
-                            className="rounded border border-slate-200 px-1.5 py-1 text-[11px] font-semibold text-slate-800"
-                          />
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 font-mono">
-                          {globalStart}–{globalEnd} ART
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3">
-                      {draft.is_sending_paused ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                          Pausada
-                        </span>
-                      ) : windowCheck.allowed ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                          En ventana
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                          Fuera de hora
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          disabled={isSavingThis}
-                          onClick={() => handleToggleBasePause(src.id)}
-                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium cursor-pointer flex items-center gap-1 ${
-                            draft.is_sending_paused
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                              : "border-amber-200 bg-amber-50 text-amber-800"
-                          }`}
-                        >
-                          {draft.is_sending_paused ? (
-                            <>
-                              <Play className="h-3 w-3" /> Reanudar
-                            </>
-                          ) : (
-                            <>
-                              <Pause className="h-3 w-3" /> Pausar
-                            </>
-                          )}
-                        </button>
-
-                        <button
-                          disabled={isSavingThis}
-                          onClick={() => handleSaveBase(src.id)}
-                          className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 text-[11px] font-semibold cursor-pointer flex items-center gap-1 disabled:opacity-50"
-                        >
-                          {isSavingThis ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Save className="h-3 w-3" />
-                          )}
-                          <span>Guardar</span>
-                        </button>
+                  <DataTableRow key={src.id} className="whitespace-nowrap">
+                    <DataTableCell>
+                      <div className="font-bold text-ink">{src.name}</div>
+                      <div className="text-[12px] leading-[16px] text-ink-muted tabular-nums">
+                        {fmtIntAr(src.totalLeads)}{" "}
+                        {src.totalLeads === 1 ? "lead" : "leads"} ·{" "}
+                        {fmtIntAr(src.inSequenceLeads)} en secuencia
                       </div>
-                    </td>
-                  </tr>
+                    </DataTableCell>
+
+                    <DataTableCell>
+                      {isCustom ? (
+                        <Badge tone="info">Horario propio</Badge>
+                      ) : (
+                        <Badge tone="neutral">Horario general</Badge>
+                      )}
+                    </DataTableCell>
+
+                    <DataTableCell className="text-ink-muted">
+                      {formatDaysLabel(effDays)}
+                    </DataTableCell>
+
+                    <DataTableCell className="tabular-nums">
+                      {effStart} a {effEnd}
+                    </DataTableCell>
+
+                    <DataTableCell>
+                      {isPaused ? (
+                        <Badge tone="warning">Pausada</Badge>
+                      ) : windowCheck.allowed ? (
+                        <Badge tone="success">Enviando</Badge>
+                      ) : (
+                        <Badge tone="neutral">Fuera de horario</Badge>
+                      )}
+                    </DataTableCell>
+
+                    <DataTableCell align="right">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => handleOpenEditBase(src)}
+                      >
+                        Editar
+                      </Button>
+                    </DataTableCell>
+                  </DataTableRow>
                 );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+              })
+            )}
+          </DataTableBody>
+        </DataTable>
+      </Card>
 
-      {/* Latido único para Coolify */}
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-bold text-slate-800">
-            Configuración única en Coolify (Latido cada 30 min: <code>*/30 * * * *</code>)
-          </span>
-          <button
-            onClick={handleCopyCron}
-            className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
-          >
-            {copiedCron ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-            <span>{copiedCron ? "Copiado" : "Copiar comando"}</span>
-          </button>
-        </div>
-        <pre className="rounded-lg bg-slate-900 text-slate-200 p-2.5 text-[11px] overflow-x-auto font-mono">
-          {cronCmd}
-        </pre>
-        <p className="text-[11px] text-slate-500">
-          Una vez dejado este latido en Coolify (Timeout: <code>600</code> s), todos los horarios por base, días y tamaños de tanda se controlan desde esta pantalla sin volver a tocar Coolify.
-        </p>
-      </div>
+      {/* Probar una tanda */}
+      <Card
+        as="section"
+        aria-label="Probar una tanda"
+        className="px-6 py-5 flex flex-col gap-4"
+      >
+        <div className="flex flex-wrap gap-4 items-center justify-between">
+          <div className="max-w-[620px]">
+            <h2 className="font-display text-[16px] leading-[22px] font-semibold text-ink">
+              Probar una tanda
+            </h2>
+            <p className="text-[13px] leading-[18px] text-ink-muted">
+              «Simular» muestra qué se enviaría sin mandar nada. «Enviar ahora»
+              manda correos reales respetando la ventana horaria y el tope.
+            </p>
+          </div>
 
-      {/* Modal Nueva Base */}
-      {isNewBaseOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-5">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Globe2 className="h-4 w-4 text-indigo-600" />
-                Nueva Base / Mercado de Contactos
-              </h3>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              disabled={isRunningBatch}
+              onClick={() => executeBatch(true)}
+            >
+              {isRunningBatch && (
+                <Loader2
+                  className="w-4 h-4 shrink-0 animate-spin"
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                />
+              )}
+              Simular tanda
+            </Button>
+
+            <Button
+              variant="secondary"
+              disabled={isRunningBatch}
+              onClick={() => setIsConfirmRealBatchOpen(true)}
+            >
+              Enviar tanda ahora
+            </Button>
+          </div>
+        </div>
+
+        {batchOutput && (
+          <div className="p-4 rounded-md bg-surface-muted border border-border flex flex-col gap-2 text-[13px] leading-[18px]">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="font-semibold text-ink">
+                Resultado de{" "}
+                {batchOutput.dryRun ? "la simulación" : "la tanda enviada"}
+                {batchOutput.argTime ? ` (${batchOutput.argTime})` : ""}
+              </strong>
               <button
-                onClick={() => setIsNewBaseOpen(false)}
-                className="text-slate-400 hover:text-slate-600"
+                type="button"
+                aria-label="Cerrar resultado"
+                onClick={() => setBatchOutput(null)}
+                className="w-7 h-7 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateBase} className="space-y-3.5 mt-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nombre de la base / mercado
-                </label>
-                <input
-                  type="text"
+            {batchOutput.message && (
+              <p className="text-ink-muted">{batchOutput.message}</p>
+            )}
+
+            <p className="text-ink-muted tabular-nums">
+              Procesados:{" "}
+              <strong className="text-ink font-semibold">
+                {fmtIntAr(batchOutput.processed ?? 0)}
+              </strong>{" "}
+              · Omitidos por horario o pausa:{" "}
+              <strong className="text-ink font-semibold">
+                {fmtIntAr(batchOutput.skippedByScheduleCount ?? 0)}
+              </strong>
+            </p>
+
+            {Array.isArray(batchOutput.results) &&
+              batchOutput.results.length > 0 && (
+                <ul className="list-none m-0 pt-2 border-t border-border max-h-40 overflow-y-auto flex flex-col gap-1 text-[12px] leading-[16px]">
+                  {batchOutput.results.map((r, idx) => (
+                    <li key={idx} className="flex flex-wrap gap-2">
+                      <Badge tone="neutral">{r.status}</Badge>
+                      <span className="font-semibold text-ink">
+                        {r.leadEmail}
+                      </span>
+                      <span className="text-ink-muted">({r.baseName})</span>
+                      {r.note && (
+                        <span className="text-ink-muted">— {r.note}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </div>
+        )}
+
+        <details className="pt-2 border-t border-border text-[12px] leading-[16px] text-ink-muted">
+          <summary className="cursor-pointer font-semibold text-ink-muted hover:text-ink select-none">
+            Tarea programada del servidor (cada 30 minutos)
+          </summary>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 p-3 rounded-md bg-surface-muted border border-border">
+            <code className="text-ink break-all">{cronCmd}</code>
+            <Button variant="secondary" size="sm" onClick={handleCopyCron}>
+              {copiedCron ? (
+                <>
+                  <Check
+                    className="w-3.5 h-3.5 shrink-0"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  Copiado
+                </>
+              ) : (
+                <>
+                  <Copy
+                    className="w-3.5 h-3.5 shrink-0"
+                    strokeWidth={1.9}
+                    aria-hidden="true"
+                  />
+                  Copiar comando
+                </>
+              )}
+            </Button>
+          </div>
+        </details>
+      </Card>
+
+      {/* Modal: Confirmar envío de tanda real */}
+      {isConfirmRealBatchOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-real-batch-title"
+          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
+        >
+          <Card
+            as="div"
+            className="w-full max-w-md rounded-xl shadow-lg p-6 flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3
+                id="confirm-real-batch-title"
+                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
+              >
+                Enviar tanda ahora
+              </h3>
+              <button
+                type="button"
+                aria-label="Cerrar ventana"
+                onClick={() => setIsConfirmRealBatchOpen(false)}
+                className="w-8 h-8 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+              </button>
+            </div>
+
+            <p className="text-[14px] leading-[20px] text-ink-muted">
+              Se van a enviar correos reales a los contactos cuyo paso esté
+              listo, respetando la ventana horaria y el tope diario.
+            </p>
+
+            <label className="flex items-center gap-2.5 text-[13px] leading-[18px] text-ink cursor-pointer">
+              <input
+                type="checkbox"
+                checked={testSkipDelay}
+                onChange={(e) => setTestSkipDelay(e.target.checked)}
+                className="manual-step-checkbox focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              />
+              <span>Omitir la pausa entre correos en esta prueba</span>
+            </label>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="secondary"
+                onClick={() => setIsConfirmRealBatchOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button variant="primary" onClick={() => executeBatch(false)}>
+                Enviar correos reales
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* Modal: Editar horario de una base */}
+      {editingBase && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-base-schedule-title"
+          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
+        >
+          <Card
+            as="div"
+            className="w-full max-w-lg rounded-xl shadow-lg p-6 flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3
+                id="edit-base-schedule-title"
+                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
+              >
+                Editar horario · {editingBase.name}
+              </h3>
+              <button
+                type="button"
+                aria-label="Cerrar ventana"
+                disabled={isSavingBase}
+                onClick={() => setEditingBase(null)}
+                className="w-8 h-8 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSaveBaseModal}
+              className="flex flex-col gap-4"
+            >
+              <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+                <span>Modo de horario</span>
+                <Select
+                  value={baseCustom ? "custom" : "global"}
+                  onChange={(e) => setBaseCustom(e.target.value === "custom")}
+                  className="font-normal"
+                >
+                  <option value="global">Usar agenda general</option>
+                  <option value="custom">
+                    Horario propio (hora Argentina)
+                  </option>
+                </Select>
+              </label>
+
+              {baseCustom && (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[13px] leading-[18px] font-semibold text-ink">
+                      Días de envío
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DAYS_OF_WEEK.map((d) => {
+                        const active = baseDays.includes(d.id);
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              setBaseDays(toggleDay(baseDays, d.id))
+                            }
+                            className={cn(
+                              "day-chip",
+                              active && "day-chip-active"
+                            )}
+                          >
+                            {d.short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+                      <span>Desde (ART)</span>
+                      <Field
+                        type="time"
+                        value={baseStart}
+                        onChange={(e) => setBaseStart(e.target.value)}
+                        className="font-normal tabular-nums"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+                      <span>Hasta (ART)</span>
+                      <Field
+                        type="time"
+                        value={baseEnd}
+                        onChange={(e) => setBaseEnd(e.target.value)}
+                        className="font-normal tabular-nums"
+                      />
+                    </label>
+                  </div>
+                </>
+              )}
+
+              <div className="flex gap-3 items-start pt-1">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={basePaused}
+                  aria-labelledby="sw-base-pause"
+                  onClick={() => setBasePaused((prev) => !prev)}
+                  className={cn(
+                    "toggle-switch mt-0.5",
+                    basePaused && "toggle-switch-on"
+                  )}
+                >
+                  <span className="toggle-switch-thumb" />
+                </button>
+                <div>
+                  <div
+                    id="sw-base-pause"
+                    className="text-[14px] leading-[20px] font-semibold text-ink"
+                  >
+                    Pausar envíos de esta base
+                  </div>
+                  <div className="text-[12px] leading-[16px] text-ink-muted">
+                    Los contactos de esta base esperan hasta que la reanudes.
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  variant="secondary"
+                  disabled={isSavingBase}
+                  onClick={() => setEditingBase(null)}
+                >
+                  Cancelar
+                </Button>
+                <Button variant="primary" type="submit" disabled={isSavingBase}>
+                  {isSavingBase && (
+                    <Loader2
+                      className="w-4 h-4 shrink-0 animate-spin"
+                      strokeWidth={1.9}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {isSavingBase ? "Guardando…" : "Guardar cambios"}
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </div>
+      )}
+
+      {/* Modal: Nueva base o mercado */}
+      {isNewBaseOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-new-base-title"
+          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
+        >
+          <Card
+            as="div"
+            className="w-full max-w-lg rounded-xl shadow-lg p-6 flex flex-col gap-4 max-h-[92vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3
+                id="create-new-base-title"
+                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
+              >
+                Nueva base o mercado
+              </h3>
+              <button
+                type="button"
+                aria-label="Cerrar ventana"
+                disabled={isCreatingBase}
+                onClick={() => setIsNewBaseOpen(false)}
+                className="w-8 h-8 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateBase} className="flex flex-col gap-4">
+              <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+                <span>Nombre de la base</span>
+                <Field
                   required
                   value={newBaseName}
                   onChange={(e) => setNewBaseName(e.target.value)}
-                  placeholder="Ej. Base Sudeste Asiático / Base Brasil"
-                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
+                  placeholder="Ej. Base Brasil o Base Sudeste Asiático"
+                  className="font-normal"
                 />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Costo anual USD (ROI)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min={0}
-                    value={newBaseCost}
-                    onChange={(e) => setNewBaseCost(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Descripción (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    value={newBaseDesc}
-                    onChange={(e) => setNewBaseDesc(e.target.value)}
-                    placeholder="Agencias outbound..."
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newBaseCustom}
-                  onChange={(e) => setNewBaseCustom(e.target.checked)}
-                  className="rounded border-slate-300 text-indigo-600"
-                />
-                <span>Definir horario propio en hora Argentina (ART)</span>
               </label>
 
-              {newBaseCustom && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2.5">
-                  <div className="flex flex-wrap gap-1">
-                    {DAYS_OF_WEEK.map((d) => {
-                      const active = newBaseDays.includes(d.id);
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => setNewBaseDays(toggleDay(newBaseDays, d.id))}
-                          className={`px-2 py-1 rounded text-[11px] font-semibold border cursor-pointer ${
-                            active
-                              ? "bg-indigo-600 text-white border-indigo-600"
-                              : "bg-white text-slate-600 border-slate-200"
-                          }`}
-                        >
-                          {d.short}
-                        </button>
-                      );
-                    })}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+                  <span>
+                    Costo anual (USD){" "}
+                    <span className="font-normal text-ink-muted">
+                      (opcional)
+                    </span>
+                  </span>
+                  <Field
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={newBaseCost}
+                    onChange={(e) => setNewBaseCost(e.target.value)}
+                    className="font-normal tabular-nums"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+                  <span>
+                    Descripción{" "}
+                    <span className="font-normal text-ink-muted">
+                      (opcional)
+                    </span>
+                  </span>
+                  <Field
+                    value={newBaseDesc}
+                    onChange={(e) => setNewBaseDesc(e.target.value)}
+                    placeholder="Operadores emisivos…"
+                    className="font-normal"
+                  />
+                </label>
+              </div>
+
+              <div className="flex gap-3 items-start">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={newBaseCustom}
+                  aria-labelledby="sw-new-base-custom"
+                  onClick={() => setNewBaseCustom((prev) => !prev)}
+                  className={cn(
+                    "toggle-switch mt-0.5",
+                    newBaseCustom && "toggle-switch-on"
+                  )}
+                >
+                  <span className="toggle-switch-thumb" />
+                </button>
+                <div>
+                  <div
+                    id="sw-new-base-custom"
+                    className="text-[14px] leading-[20px] font-semibold text-ink"
+                  >
+                    Definir horario propio (hora Argentina)
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Desde (ART)
-                      </label>
-                      <input
+                  <div className="text-[12px] leading-[16px] text-ink-muted">
+                    Si lo desactivás, usa la agenda general.
+                  </div>
+                </div>
+              </div>
+
+              {newBaseCustom && (
+                <>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-[13px] leading-[18px] font-semibold text-ink">
+                      Días de envío
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DAYS_OF_WEEK.map((d) => {
+                        const active = newBaseDays.includes(d.id);
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() =>
+                              setNewBaseDays(toggleDay(newBaseDays, d.id))
+                            }
+                            className={cn(
+                              "day-chip",
+                              active && "day-chip-active"
+                            )}
+                          >
+                            {d.short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4">
+                    <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+                      <span>Desde (ART)</span>
+                      <Field
                         type="time"
                         value={newBaseStart}
                         onChange={(e) => setNewBaseStart(e.target.value)}
-                        className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
+                        className="font-normal tabular-nums"
                       />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Hasta (ART)
-                      </label>
-                      <input
+                    </label>
+                    <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+                      <span>Hasta (ART)</span>
+                      <Field
                         type="time"
                         value={newBaseEnd}
                         onChange={(e) => setNewBaseEnd(e.target.value)}
-                        className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold"
+                        className="font-normal tabular-nums"
                       />
-                    </div>
+                    </label>
                   </div>
-                </div>
+                </>
               )}
 
               <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  disabled={isCreatingBase}
                   onClick={() => setIsNewBaseOpen(false)}
-                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600"
                 >
                   Cancelar
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="primary"
                   type="submit"
                   disabled={isCreatingBase}
-                  className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
-                  {isCreatingBase && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  <span>Crear Base</span>
-                </button>
+                  {isCreatingBase && (
+                    <Loader2
+                      className="w-4 h-4 shrink-0 animate-spin"
+                      strokeWidth={1.9}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {isCreatingBase ? "Creando…" : "Crear base"}
+                </Button>
               </div>
             </form>
-          </div>
+          </Card>
         </div>
       )}
     </div>
