@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analítica: mapa de estructura — Cardinal Bosque (maqueta)</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=DM+Sans:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#F5EFE2;--surface:#FFFCF5;--surface-muted:#EDE5D3;--glass-fill:#FFFFFF99;--glass-fill-strong:#FFFFFFCC;--glass-border:#FFFFFFB3;--glass-dark:#1F0E07D9;--on-dark:#F5EFE2;--aurora-lime:#BDD97FB3;--aurora-sand:#E9D9B8;--aurora-olive:#7F9E3A40;--border:#DDD2BC;--border-strong:#8A7B66;--ink:#1F0E07;--ink-muted:#55443A;--ink-subtle:#76665C;--brand:#BDD97F;--brand-hover:#A8C66A;--brand-soft:#E6F1CD;--brand-ink:#475F14;--on-brand:#1F0E07;--olive:#5F7F1E;--amber:#B86A0F;--neutral-bg:#EAE2D2;--neutral-fg:#4A3B30;--info-bg:#E0ECF3;--info-fg:#1F5A7A;--success-bg:#DCEFE0;--success-fg:#1B6B43;--warning-bg:#FFE9BF;--warning-fg:#7A4A00;--danger-bg:#FBE0DA;--danger-fg:#A8321F;--shadow-sm:0 1px 2px rgba(31,14,7,.06),0 2px 6px rgba(31,14,7,.07);--shadow-glass:0 8px 32px rgba(31,14,7,.12),inset 0 1px 0 rgba(255,255,255,.70);--font-display:"Outfit",system-ui,sans-serif}
+body{margin:0;color:var(--ink);font-family:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:20px;background-color:var(--bg);background-image:radial-gradient(520px 420px at 8% 6%,var(--aurora-sand),transparent 70%),radial-gradient(640px 520px at 92% 10%,var(--aurora-lime),transparent 70%),radial-gradient(560px 460px at 70% 96%,var(--aurora-olive),transparent 70%);background-attachment:fixed}
+*{box-sizing:border-box}
+h1,h2,h3,p{margin:0}
+svg.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+svg.ic20{width:20px;height:20px}
+.disp{font-family:var(--font-display)}
+.num{font-variant-numeric:tabular-nums}
+.glass{background:var(--glass-fill);-webkit-backdrop-filter:blur(16px) saturate(140%);backdrop-filter:blur(16px) saturate(140%);border:1px solid var(--glass-border);box-shadow:var(--shadow-glass);border-radius:24px}
+.glass-dark{background:var(--glass-dark);color:var(--on-dark);-webkit-backdrop-filter:blur(28px) saturate(140%);backdrop-filter:blur(28px) saturate(140%);border:1px solid rgba(255,241,217,.18);box-shadow:0 12px 28px rgba(31,14,7,.14);border-radius:24px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-sm)}
+.nav{display:flex;align-items:center;gap:12px;height:40px;padding:0 14px;border-radius:9999px;color:#F1E3C8;text-decoration:none;font-weight:500;transition:background .15s}
+.nav:hover{background:rgba(255,241,217,.12)}
+.nav.on{background:var(--brand);color:var(--ink);font-weight:600}
+.overline{font-size:11px;line-height:16px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-subtle)}
+.badge{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:8px;font-size:12px;line-height:16px;font-weight:500;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 18px;border-radius:12px;font:inherit;font-weight:600;cursor:pointer;border:1px solid transparent;text-decoration:none;white-space:nowrap;transition:background .15s,box-shadow .15s}
+.btn.sm{height:32px;padding:0 12px;font-size:13px;border-radius:10px}
+.btn.lg{height:44px}
+.btn.pri{background:var(--brand);color:var(--ink);border-color:var(--olive)}
+.btn.pri:hover{background:var(--brand-hover)}
+.btn.sec{background:var(--surface);color:var(--ink);border-color:var(--border-strong);box-shadow:0 1px 2px rgba(31,14,7,.08)}
+.btn.sec:hover{background:var(--surface-muted)}
+.btn.ghost{background:transparent;color:var(--brand-ink)}
+.btn.ghost:hover{background:var(--brand-soft)}
+.btn:focus-visible,.nav:focus-visible,input:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.row{display:flex;align-items:flex-start;gap:16px;padding:16px 20px;border-top:1px solid var(--border);transition:background .15s}
+.row:hover{background:var(--surface-muted)}
+.av{width:40px;height:40px;border-radius:9999px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none}
+.rg{display:grid;grid-template-columns:minmax(250px,1.1fr) minmax(170px,2fr) 100px 156px;gap:16px;align-items:center}
+@media (max-width:1100px){.rh{display:none}.rg{grid-template-columns:1fr;gap:10px;align-items:start}.rg>div:last-child{flex-direction:row!important;justify-content:flex-start!important}}
+.chk{width:20px;height:20px;accent-color:#1F0E07;flex:none;margin:0}
+.track{height:8px;border-radius:9999px;background:rgba(31,14,7,.10);overflow:hidden}
+.divider{height:1px;background:rgba(31,14,7,.12)}
+@media (prefers-reduced-transparency:reduce){.glass{background:var(--surface);-webkit-backdrop-filter:none;backdrop-filter:none}.glass-dark{background:#1F0E07;-webkit-backdrop-filter:none;backdrop-filter:none}}
+
+
+.fld{height:32px;padding:0 10px;border:1px solid var(--border-strong);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:13px}
+.seg{display:inline-flex;padding:3px;border-radius:12px;background:var(--surface-muted);gap:2px}
+.tab{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:10px;font:inherit;font-size:13px;font-weight:500;color:var(--ink-muted);background:transparent;border:0;cursor:pointer}
+.tab.on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(31,14,7,.08)}
+.tab:focus-visible,.fld:focus-visible,.lc:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.col{flex:0 0 296px;display:flex;flex-direction:column;gap:12px;padding:12px;border-radius:20px;background:rgba(237,229,211,.62);border:1px solid var(--border)}
+.col.drop{outline:2px solid var(--olive);outline-offset:-2px;background:var(--brand-soft)}
+.lc{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:14px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-sm);cursor:grab;transition:box-shadow .15s,transform .15s}
+.lc:hover{box-shadow:var(--shadow-md,0 12px 28px rgba(31,14,7,.14));transform:translateY(-1px)}
+.chip{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:6px;font-size:11px;line-height:16px;font-weight:650;letter-spacing:.04em;background:var(--neutral-bg);color:var(--neutral-fg)}
+.mini{height:6px;border-radius:9999px;background:rgba(31,14,7,.10);overflow:hidden}
+.mini>i{display:block;height:100%;border-radius:9999px;background:var(--olive)}
+.cnt{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 8px;border-radius:9999px;background:var(--surface);border:1px solid var(--border);font-size:12px;font-weight:700}
+table{border-collapse:collapse;width:100%;min-width:920px}
+th{text-align:left;padding:10px 16px;background:var(--surface-muted);font-size:11px;line-height:16px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-subtle);border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:12px 16px;border-top:1px solid var(--border);vertical-align:middle}
+tbody tr:first-child td{border-top:0}
+tbody tr:hover td{background:var(--surface-muted)}
+tbody tr.sel td{background:var(--brand-soft)}
+.btn.dng{background:transparent;color:var(--danger-fg)}
+.btn.dng:hover{background:var(--danger-bg)}
+.pg{display:inline-flex;align-items:center;justify-content:center;min-width:32px;height:32px;padding:0 8px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--ink-muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.pg:hover{background:var(--surface-muted)}
+.pg.on{background:var(--brand);color:var(--ink);border-color:var(--olive)}
+
+.stp{display:flex;gap:12px;align-items:flex-start;padding:12px;border-radius:14px;border:1px solid var(--border);background:var(--surface);cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%}
+.stp:hover{background:var(--surface-muted)}
+.stp.on{border-color:var(--olive);background:var(--brand-soft);box-shadow:0 0 0 1px var(--olive)}
+.stp:focus-visible,.ibtn:focus-visible,textarea:focus-visible,.fld:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.ibtn{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--ink-muted);cursor:pointer}
+.ibtn:hover{background:var(--surface-muted);color:var(--ink)}
+.node{width:40px;height:40px;border-radius:9999px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.node.em{background:var(--brand);color:var(--ink);border:1px solid var(--olive)}
+.node.li{background:var(--surface);color:var(--ink);border:1px solid var(--border-strong)}
+.link{flex:1 1 24px;min-width:24px;height:2px;background:var(--border-strong);margin-top:19px;opacity:.6}
+.var{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--border-strong);background:var(--surface);font:inherit;font-size:12px;font-weight:600;color:var(--ink);cursor:pointer}
+.var:hover{background:var(--brand-soft)}
+.tpl{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:16px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow-sm)}
+.chk2{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--ink-muted)}
+
+.nw td{white-space:nowrap}
+.cp td{padding:12px}.cp th{padding:10px 12px}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border-strong)}
+.pt{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;font:inherit;font-size:14px;font-weight:600;color:var(--ink-muted);border:0;background:transparent;border-bottom:3px solid transparent;margin-bottom:-1px;cursor:pointer;text-decoration:none}
+.pt:hover{color:var(--ink);background:var(--surface-muted);border-radius:10px 10px 0 0}
+.pt.on{color:var(--ink);border-bottom-color:var(--olive)}
+.pt:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.kpi{padding:20px;border-radius:24px;display:flex;flex-direction:column;gap:6px}
+.kpi .v{font-family:var(--font-display);font-size:32px;line-height:36px;font-weight:600;letter-spacing:-.02em}
+.kpi .l{font-size:13px;line-height:18px;color:var(--ink-muted)}
+.kpi.hero{background:var(--brand);border:1px solid var(--olive)}
+.fbar{height:28px;border-radius:8px;background:var(--olive)}
+.dchip{display:inline-flex;align-items:center;justify-content:center;width:44px;height:36px;border-radius:10px;border:1px solid var(--border-strong);background:var(--surface);font-size:13px;font-weight:600;color:var(--ink-muted)}
+.dchip.on{background:var(--brand);color:var(--ink);border-color:var(--olive)}
+.tg{display:inline-flex;align-items:center;width:44px;height:24px;border-radius:9999px;background:var(--olive);padding:2px;flex:none}
+.tg i{width:20px;height:20px;border-radius:9999px;background:var(--surface);margin-left:auto}
+.tg.off{background:var(--border-strong)}.tg.off i{margin-left:0}
+.fl{display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:18px;font-weight:600}
+.fl .hint{font-weight:400;color:var(--ink-muted);font-size:12px;line-height:16px}
+.fi{height:40px;padding:0 12px;border:1px solid var(--border-strong);border-radius:12px;background:var(--surface);color:var(--ink);font:inherit;font-weight:400;width:100%}
+.fi:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.stg{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:9999px;border:1px solid var(--border-strong);background:var(--surface);font:inherit;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer}
+.stg.on{background:var(--brand);border-color:var(--olive)}
+.stg:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+</style>
+
+</head>
+<body>
+
+<div style="display:flex;flex-wrap:wrap;gap:16px;min-height:100vh;padding:16px">
+
+<main style="flex:999 1 560px;min-width:0;padding:16px 16px 16px 8px">
+<div style="max-width:1320px;margin:0 auto;display:flex;flex-direction:column;gap:24px">
+<div style="min-height:100vh;padding:48px;display:flex;flex-direction:column;gap:32px;max-width:1320px;margin:0 auto">
+<header><div class="overline">Propuesta de estructura</div><h1 class="disp" style="font-size:40px;line-height:44px;font-weight:600;letter-spacing:-.025em;margin-top:6px">De «Analítica» a tres secciones</h1><p style="font-size:16px;line-height:24px;color:var(--ink-muted);margin-top:8px;max-width:760px">Hoy «Analítica» tiene cinco pestañas con trabajos muy distintos. Propongo repartirlas según para qué se usa cada una, sin quitar ninguna función.</p></header>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;align-items:start">
+<section class="card" style="padding:24px"><div class="overline">Hoy</div><h2 class="disp" style="font-size:20px;line-height:28px;font-weight:600;margin:4px 0 16px">Una sola página, cinco pestañas</h2><div class="seg" style="flex-wrap:wrap"><span class="tab on" style="white-space:nowrap">Tablero CPL & ROI</span><span class="tab" style="white-space:nowrap">Leads Entregados</span><span class="tab" style="white-space:nowrap">Inversiones USD</span><span class="tab" style="white-space:nowrap">Entregabilidad & IMAP</span><span class="tab" style="white-space:nowrap">Agenda de Envíos (ART)</span></div><p style="font-size:13px;color:var(--ink-muted);margin-top:12px">Medir, operar, cargar, vigilar y configurar conviven en el mismo lugar.</p><ul style="margin:20px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:20px"><li><strong>Nombre vago:</strong> «Analítica» no dice si es para mirar, cargar o configurar.</li><li><strong>Públicos mezclados:</strong> dirección mira el retorno, ventas actualiza etapas, operaciones vigila envíos.</li><li><strong>Riesgo de error:</strong> el tope diario de envíos está a un clic de un gráfico.</li><li><strong>Barra apretada:</strong> cinco pestañas con nombres largos no entran en pantallas chicas.</li></ul></section>
+<aside class="glass-dark" style="padding:20px;border-radius:24px"><div class="overline" style="color:#E3D2B3;margin-bottom:12px">Propuesta: menú lateral</div><div style="margin-bottom:12px"><div class="overline" style="color:#E3D2B3;padding:0 0 6px">Prospección</div><div style="padding:7px 12px;border-radius:9999px;font-size:14px;font-weight:600;color:var(--on-dark)">Hoy</div><div style="padding:7px 12px;border-radius:9999px;font-size:14px;font-weight:600;color:var(--on-dark)">Pipeline</div><div style="padding:7px 12px;border-radius:9999px;font-size:14px;font-weight:600;color:var(--on-dark)">Respuestas</div><div style="padding:7px 12px;border-radius:9999px;font-size:14px;font-weight:600;color:var(--on-dark)">Importar leads</div></div><div style="margin-bottom:12px"><div class="overline" style="color:#E3D2B3;padding:0 0 6px">Comercial</div><div style="padding:7px 12px;border-radius:9999px;font-size:14px;font-weight:600;background:var(--brand);color:var(--ink)">Derivados a comercial</div><div style="padding:7px 12px;border-radius:9999px;font-size:14px;font-weight:600;background:var(--brand);color:var(--ink)">Resultados</div></div><div style="margin-bottom:12px"><div class="overline" style="color:#E3D2B3;padding:0 0 6px">Automatización</div><div style="padding:7px 12px;border-radius:9999px;font-size:14px;font-weight:600;color:var(--on-dark)">Secuencias</div><div style="padding:7px 12px;border-radius:9999px;font-size:14px;font-weight:600;background:var(--brand);color:var(--ink)">Envíos</div><div style="padding:7px 12px;border-radius:9999px;font-size:14px;font-weight:600;color:var(--on-dark)">Recursos</div><div style="padding:7px 12px;border-radius:9999px;font-size:14px;font-weight:600;color:var(--on-dark)">Accesos</div></div></aside></div>
+<section class="card" style="padding:24px"><div class="overline">Dónde va cada pestaña</div><div style="margin-top:8px"><div style="display:grid;grid-template-columns:240px 28px 300px 1fr;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--border)"><div style="font-weight:600">Tablero CPL & ROI</div><div style="color:var(--olive)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div><div><span class="badge" style="background:var(--success-bg);color:var(--success-fg)">Resultados › Resumen</span></div><div style="font-size:13px;line-height:18px;color:var(--ink-muted)">Es lo único que mide el negocio: dirección y ventas lo miran, no lo editan.</div></div><div style="display:grid;grid-template-columns:240px 28px 300px 1fr;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--border)"><div style="font-weight:600">Inversiones USD</div><div style="color:var(--olive)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div><div><span class="badge" style="background:var(--success-bg);color:var(--success-fg)">Resultados › Inversión</span></div><div style="font-size:13px;line-height:18px;color:var(--ink-muted)">Es la carga de datos que alimenta el costo por lead. Vive junto al resultado que modifica.</div></div><div style="display:grid;grid-template-columns:240px 28px 300px 1fr;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--border)"><div style="font-weight:600">Leads Entregados</div><div style="color:var(--olive)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div><div><span class="badge" style="background:var(--info-bg);color:var(--info-fg)">Derivados a comercial</span></div><div style="font-size:13px;line-height:18px;color:var(--ink-muted)">Es una lista de trabajo diaria (actualizar etapas, registrar leads), no un gráfico. Tiene su propio lugar y su propio público: ventas.</div></div><div style="display:grid;grid-template-columns:240px 28px 300px 1fr;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--border)"><div style="font-weight:600">Entregabilidad & IMAP</div><div style="color:var(--olive)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div><div><span class="badge" style="background:var(--warning-bg);color:var(--warning-fg)">Envíos › Salud</span></div><div style="font-size:13px;line-height:18px;color:var(--ink-muted)">Se mira para saber si algo falló o hay que pausar. Pensado para un vistazo y una acción.</div></div><div style="display:grid;grid-template-columns:240px 28px 300px 1fr;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--border)"><div style="font-weight:600">Agenda de Envíos (ART)</div><div style="color:var(--olive)"><svg class="ic" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div><div><span class="badge" style="background:var(--warning-bg);color:var(--warning-fg)">Envíos › Horarios</span></div><div style="font-size:13px;line-height:18px;color:var(--ink-muted)">Es configuración: se toca poco. Separarla evita cambiar un límite por error mientras mirás métricas.</div></div></div></section>
+<section style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px"><div class="card" style="padding:20px"><div class="overline">1</div><h3 class="disp" style="font-size:16px;line-height:22px;font-weight:600;margin:4px 0">Un trabajo por página</h3><p style="font-size:13px;line-height:18px;color:var(--ink-muted)">Hoy Analítica mezcla medir, operar, cargar datos, vigilar y configurar. Cada trabajo pide un ritmo y un público distintos.</p></div><div class="card" style="padding:20px"><div class="overline">2</div><h3 class="disp" style="font-size:16px;line-height:22px;font-weight:600;margin:4px 0">Se nombra por lo que hacés</h3><p style="font-size:13px;line-height:18px;color:var(--ink-muted)">«Analítica» no dice nada. «Resultados», «Derivados a comercial» y «Envíos» sí: se encuentran sin pensar.</p></div><div class="card" style="padding:20px"><div class="overline">3</div><h3 class="disp" style="font-size:16px;line-height:22px;font-weight:600;margin:4px 0">Tres niveles como máximo</h3><p style="font-size:13px;line-height:18px;color:var(--ink-muted)">Menú, pestañas de la página (solo 2) y contenido. Se acabó la barra de 5 pestañas que se rompe en pantallas chicas.</p></div><div class="card" style="padding:20px"><div class="overline">4</div><h3 class="disp" style="font-size:16px;line-height:22px;font-weight:600;margin:4px 0">Nada de lo existente se pierde</h3><p style="font-size:13px;line-height:18px;color:var(--ink-muted)">Las cinco pestañas actuales se conservan completas: cambian de lugar, no de función.</p></div></section></div>
+</div>
+</main>
+</div>
+
+</body>
+</html>
