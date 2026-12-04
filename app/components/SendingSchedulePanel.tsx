@@ -116,6 +116,9 @@ export function SendingSchedulePanel({
 
   // Estado editable: Agenda general
   const [senderEmail, setSenderEmail] = useState(warmup.sender_email);
+  const [replyToEmail, setReplyToEmail] = useState(
+    warmup.reply_to_email || ""
+  );
   const [globalDays, setGlobalDays] = useState<number[]>(warmup.active_days);
   const [globalStart, setGlobalStart] = useState(warmup.send_window_start);
   const [globalEnd, setGlobalEnd] = useState(warmup.send_window_end);
@@ -178,6 +181,7 @@ export function SendingSchedulePanel({
   // Sincronizar cuando se refresca warmup desde DB
   useEffect(() => {
     setSenderEmail(warmup.sender_email);
+    setReplyToEmail(warmup.reply_to_email || "");
     setGlobalDays(warmup.active_days);
     setGlobalStart(warmup.send_window_start);
     setGlobalEnd(warmup.send_window_end);
@@ -198,6 +202,7 @@ export function SendingSchedulePanel({
       .join(",");
     return (
       senderEmail.trim() !== warmup.sender_email.trim() ||
+      replyToEmail.trim() !== (warmup.reply_to_email || "").trim() ||
       daysA !== daysB ||
       globalStart !== warmup.send_window_start ||
       globalEnd !== warmup.send_window_end ||
@@ -212,6 +217,7 @@ export function SendingSchedulePanel({
     );
   }, [
     senderEmail,
+    replyToEmail,
     globalDays,
     globalStart,
     globalEnd,
@@ -242,6 +248,7 @@ export function SendingSchedulePanel({
 
   const handleDiscardGlobal = () => {
     setSenderEmail(warmup.sender_email);
+    setReplyToEmail(warmup.reply_to_email || "");
     setGlobalDays(warmup.active_days);
     setGlobalStart(warmup.send_window_start);
     setGlobalEnd(warmup.send_window_end);
@@ -262,6 +269,7 @@ export function SendingSchedulePanel({
     try {
       const res = await updateWarmupControls({
         senderEmail: senderEmail.trim(),
+        replyToEmail: replyToEmail.trim(),
         dailyLimit,
         activeDays: globalDays,
         sendWindowStart: globalStart,
@@ -490,18 +498,39 @@ export function SendingSchedulePanel({
           )}
         </header>
 
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-5 items-start">
-          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink md:col-span-2">
-            <span>Remitente</span>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Remitente (From)</span>
             <Field
               type="text"
               value={senderEmail}
               onChange={(e) => setSenderEmail(e.target.value)}
-              placeholder="info@latincoming.com"
+              placeholder="Verónica Bravo <vbravo@tudominio.com>"
               className="font-normal"
             />
+            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+              Acepta solo el correo o «Nombre &lt;correo@dominio.com&gt;». El
+              dominio debe estar verificado en Resend.
+            </span>
           </label>
 
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Responder a (Reply-To)</span>
+            <Field
+              type="text"
+              value={replyToEmail}
+              onChange={(e) => setReplyToEmail(e.target.value)}
+              placeholder="Dejalo vacío para responder al mismo remitente"
+              className="font-normal"
+            />
+            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+              Casilla que recibe las respuestas de los leads. Si lo dejás vacío,
+              responden directo al remitente (From).
+            </span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
           <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
             <span>Desde (hora Argentina)</span>
             <Field

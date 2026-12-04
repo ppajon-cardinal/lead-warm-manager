@@ -329,7 +329,17 @@ export function EnviosView({
                 </div>
 
                 <p className="text-[14px] leading-[20px] text-ink-muted mt-0.5 break-words">
-                  Remitente {data.warmup.sender_email} · hoy se enviaron{" "}
+                  Remitente (From):{" "}
+                  <strong className="text-ink font-semibold">
+                    {data.warmup.sender_email}
+                  </strong>
+                  {" · "}Responder a (Reply-To):{" "}
+                  <strong className="text-ink font-semibold">
+                    {data.warmup.reply_to_email?.trim()
+                      ? data.warmup.reply_to_email.trim()
+                      : "igual al remitente"}
+                  </strong>
+                  {" · "}hoy se enviaron{" "}
                   <strong className="tabular-nums text-ink font-semibold">
                     {fmtIntAr(sentToday)} de {fmtIntAr(dailyLimit)}
                   </strong>{" "}
@@ -601,11 +611,14 @@ export function EnviosView({
                       )}
 
                       <span className="text-[13px] leading-[18px] text-ink-muted">
+                        {data.imap.accountEmail
+                          ? `${data.imap.accountEmail} · `
+                          : ""}
                         {data.imap.lastCheckedAt
                           ? `Última revisión ${formatRelativeAr(
                               data.imap.lastCheckedAt
                             ).toLowerCase()}`
-                          : data.imap.accountEmail || "Casilla activa"}
+                          : "Casilla activa"}
                         {" · "}
                         <span className="tabular-nums">
                           {fmtIntAr(data.imap.processedCount)}

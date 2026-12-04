@@ -316,13 +316,20 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
           ? warmupRow.sender_email
           : envFrom || warmupRow?.sender_email || DEFAULT_FROM_EMAIL;
 
+      const effectiveReplyTo =
+        warmupRow &&
+        warmupRow.reply_to_email !== null &&
+        warmupRow.reply_to_email !== undefined
+          ? warmupRow.reply_to_email.trim() || null
+          : DEFAULT_REPLY_TO_EMAIL || null;
+
       const sent = await sendEmailSafe({
         to: lead.email,
         subject: rendered.subject,
         text: rendered.text,
         html: sendPlainText ? undefined : rendered.html,
         from: effectiveFrom,
-        replyTo: warmupRow?.reply_to_email || DEFAULT_REPLY_TO_EMAIL,
+        replyTo: effectiveReplyTo,
         headers: includeUnsubscribe
           ? {
               "List-Unsubscribe": `<${rendered.unsubscribeUrl}>`,

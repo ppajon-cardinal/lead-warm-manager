@@ -66,6 +66,7 @@ export interface ImapStatusSummary {
 export interface WarmupSettingsSummary {
   id?: string;
   sender_email: string;
+  reply_to_email: string;
   current_daily_limit: number;
   target_daily_limit: number;
   min_delay_seconds: number;
@@ -114,6 +115,7 @@ function pct(part: number, total: number): number {
 export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
   const defaultWarmup: WarmupSettingsSummary = {
     sender_email: process.env.RESEND_FROM_EMAIL || "info@latincoming.com",
+    reply_to_email: process.env.RESEND_REPLY_TO || "",
     current_daily_limit: Math.min(30, parseInt(process.env.MAX_DAILY_EMAILS || "30", 10)),
     target_daily_limit: 30,
     min_delay_seconds: parseInt(process.env.MIN_SECONDS_BETWEEN_EMAILS || "45", 10),
@@ -274,11 +276,16 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
       w?.sender_email && w.sender_email !== "info@latincoming.com"
         ? w.sender_email
         : process.env.RESEND_FROM_EMAIL || w?.sender_email || defaultWarmup.sender_email;
+    const resolvedReplyTo =
+      w && w.reply_to_email !== null && w.reply_to_email !== undefined
+        ? String(w.reply_to_email)
+        : process.env.RESEND_REPLY_TO || "";
 
     const warmup: WarmupSettingsSummary = w
       ? {
           id: w.id,
           sender_email: resolvedSender,
+          reply_to_email: resolvedReplyTo,
           current_daily_limit: w.current_daily_limit,
           target_daily_limit: w.target_daily_limit,
           min_delay_seconds: w.min_delay_seconds,
@@ -356,6 +363,7 @@ export async function getAnalyticsDashboard(): Promise<AnalyticsDashboardData> {
 
 export async function updateWarmupControls(params: {
   senderEmail?: string;
+  replyToEmail?: string;
   dailyLimit?: number;
   isPaused?: boolean;
   activeDays?: number[];
@@ -373,6 +381,22 @@ export async function updateWarmupControls(params: {
     await requireAuth(["admin", "operator"]);
     const defaultSender = process.env.RESEND_FROM_EMAIL || "info@latincoming.com";
     const safeSender = params.senderEmail?.trim() || undefined;
+    if (safeSender && !safeSender.includes("@")) {
+      return {
+        success: false,
+        error: "El remitente (From) debe incluir una dirección de correo válida.",
+      };
+    }
+
+    const hasReplyToUpdate = params.replyToEmail !== undefined;
+    const cleanedReplyTo = hasReplyToUpdate ? params.replyToEmail!.trim() : "";
+    if (hasReplyToUpdate && cleanedReplyTo && !cleanedReplyTo.includes("@")) {
+      return {
+        success: false,
+        error: "El correo de respuesta (Reply-To) no es válido.",
+      };
+    }
+
     const { rows: existingRows } = await query<{ id: string }>(
       "SELECT id FROM domain_warmup_settings LIMIT 1"
     );
@@ -423,8 +447,9 @@ export async function updateWarmupControls(params: {
              max_bounce_rate_pct = COALESCE($11, max_bounce_rate_pct),
              send_plain_text = COALESCE($12, send_plain_text),
              include_unsubscribe_footer = COALESCE($13, include_unsubscribe_footer),
+             reply_to_email = CASE WHEN $14::boolean THEN $15 ELSE reply_to_email END,
              updated_at = now()
-         WHERE id = $14`,
+         WHERE id = $16`,
         [
           safeSender ?? null,
           safeLimit ?? null,
@@ -439,20 +464,23 @@ export async function updateWarmupControls(params: {
           safeBounce ?? null,
           params.sendPlainText ?? null,
           params.includeUnsubscribeFooter ?? null,
+          hasReplyToUpdate,
+          cleanedReplyTo,
           existing.id,
         ]
       );
     } else {
       await query(
         `INSERT INTO domain_warmup_settings (
-           sender_email, current_daily_limit, target_daily_limit, is_paused,
+           sender_email, reply_to_email, current_daily_limit, target_daily_limit, is_paused,
            active_days, send_window_start, send_window_end, batch_size,
            min_interval_minutes, min_delay_seconds, max_delay_seconds, max_bounce_rate_pct,
            send_plain_text, include_unsubscribe_footer
          )
-         VALUES ($1, $2, 30, $3, $4::int[], $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+         VALUES ($1, $2, $3, 30, $4, $5::int[], $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
         [
           safeSender || defaultSender,
+          hasReplyToUpdate ? cleanedReplyTo : process.env.RESEND_REPLY_TO || null,
           safeLimit ?? 15,
           params.isPaused ?? false,
           safeDays && safeDays.length > 0 ? safeDays : [1, 2, 3, 4, 5],

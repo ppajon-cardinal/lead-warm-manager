@@ -22,7 +22,7 @@ export interface SendEmailParams {
   html?: string;
   text?: string;
   from?: string;
-  replyTo?: string;
+  replyTo?: string | null;
   headers?: Record<string, string>;
   tags?: { name: string; value: string }[];
 }
@@ -43,10 +43,14 @@ export async function sendEmailSafe(params: SendEmailParams) {
     html,
     text,
     from = DEFAULT_FROM_EMAIL,
-    replyTo = DEFAULT_REPLY_TO_EMAIL,
     headers,
     tags,
   } = params;
+
+  const resolvedReplyTo =
+    params.replyTo === undefined
+      ? DEFAULT_REPLY_TO_EMAIL
+      : params.replyTo?.trim() || undefined;
 
   const payload: any = {
     from,
@@ -57,7 +61,7 @@ export async function sendEmailSafe(params: SendEmailParams) {
   if (text) payload.text = text;
   if (html) payload.html = html;
   if (!text && !html) payload.text = "";
-  if (replyTo) payload.replyTo = replyTo;
+  if (resolvedReplyTo) payload.replyTo = resolvedReplyTo;
   if (headers && Object.keys(headers).length > 0) payload.headers = headers;
   if (tags && tags.length > 0) payload.tags = tags;
 
