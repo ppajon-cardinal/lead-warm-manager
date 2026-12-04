@@ -133,6 +133,32 @@ Hoy `AnalyticsView.tsx` junta cinco subpestañas (`roi`, `leads`, `investments`,
 
 **Datos de ejemplo**: todas las cifras y nombres de las maquetas son inventados; usá los reales. El texto «Costo por venta» (CAC) y «Promedio de cierre» solo se muestran si el dato existe.
 
+## Fase 8: «Recursos» y «Accesos» (`screens/recursos-*.html` y `screens/accesos-*.html`)
+
+Rediseño de `ResourcesView.tsx` y `AccessControlView.tsx`. **No cambia lógica, Server Actions ni esquema** (`createResource`, `deleteResource`, `createUserAccount`, `updateUserAccount`, `resetUserPassword`, `deleteUserAccount`, `changeOwnPassword`). Las dos secciones están en el grupo «Automatización» del menú.
+
+**Recursos › Biblioteca** (`recursos-biblioteca.html`)
+- Título «Recursos», subtítulo que dice para qué sirven («…que podés enviar dentro de una secuencia») y un único botón primario «Añadir recurso».
+- Chips de categoría con conteo (Todos + `CATEGORIES`) y búsqueda por título o descripción. Hoy no hay ningún filtro.
+- Tarjetas sólidas en grilla de tres columnas: badge de categoría (`brand-soft` con texto `brand-ink`, en sentence case, no en mayúsculas), título, descripción de dos líneas, estado de uso, dominio del enlace, fecha corta («Agregado el 3 dic»), «Abrir» (secundario, con ícono de enlace externo) y botón de ícono para copiar el enlace.
+- **Eliminar sale del primer plano**: va en el menú «Más acciones» de la tarjeta, no como tacho suelto. La confirmación debe nombrar el recurso y avisar si se usa en secuencias.
+- **«Usado en N secuencias» / «Sin usar»**: se calcula contando `cadence_steps.resource_id`. Hoy `ResourcesView` no recibe ese dato; sumá la consulta si es simple. Si no, ocultá el badge y avisame. Es lo que evita borrar un recurso que está en uso.
+- Estado vacío: ilustración simple, texto «Todavía no cargaste recursos» y botón «Añadir recurso».
+
+**Recursos › Añadir** (`recursos-nuevo.html`): el modal sigue siendo modal (formulario corto). Radio de 24px, fondo oscuro difuminado, título, subtítulo, campos con etiqueta visible y ayuda: la del enlace dice «Pegá un enlace de PDF, Drive o web. Comprobá que abra sin iniciar sesión: es el que va a recibir el lead» y la de la descripción aclara que no se muestra al lead. Pie con «Cancelar» y «Guardar recurso». Foco inicial en el título, cierre con Esc.
+
+**Accesos › Usuarios** (`accesos-usuarios.html`)
+- Título «Accesos», botones «Cambiar mi contraseña» (secundario) y «Nuevo usuario» (primario). Pestañas de página **Usuarios | Actividad** (la bitácora deja de ir apilada debajo de la tabla).
+- Cuatro tarjetas de vidrio: Administradores, Operadores, Solo lectura (con una línea que explica el rol, y reemplazan a la «matriz de roles» actual) e Intentos fallidos (en rojo si es mayor que cero).
+- Tabla: avatar con iniciales + nombre + correo (badge «Vos» en la fila propia), selector de rol, estado con palabra y check, último acceso en formato corto, acciones «Restablecer clave», «Suspender/Activar» y menú «Más acciones» con **Eliminar** (confirmación: «Se borra el usuario y su acceso. Suspender conserva su historial»). Quitá la columna «Clave» con botón suelto.
+- Roles con nombres en sentence case: Administrador, Operador, Solo lectura (no «Solo Lectura»).
+
+**Accesos › Actividad** (`accesos-actividad.html`): filtros por evento y persona, tabla Fecha / Evento / Quién / Sobre / Detalle. Nombres de evento en lenguaje claro, mapeados desde `ACTION_BADGES`: Inicio de sesión (success), Intento fallido (danger), Cierre de sesión (neutral), Usuario creado (info), Estado cambiado (warning), Contraseña actualizada (info), Usuario eliminado (danger), Administrador inicial (info). Si decidís mostrar `ip_address` (el modelo lo tiene y hoy no se ve), ponelo en «Detalle».
+
+**Accesos › Nuevo usuario** (`accesos-nuevo.html`): modal con nombre, correo, contraseña inicial (ayuda «Mínimo 8 caracteres» y «Pedile que la cambie en su primer ingreso») y el **rol como tres opciones con descripción** (radio con `role="radiogroup"`), no un `<select>` con texto largo. Operador viene preseleccionado. Los modales de «Cambiar mi contraseña» y «Restablecer clave» siguen este mismo molde.
+
+**Reglas comunes**: mismas de las fases anteriores (lima solo de relleno, sin botones negros, vidrio solo en tarjetas métricas, tablas y formularios sólidos, solo tokens, voseo, sentence case). Todos los iconos con `aria-label` si van solos, foco visible, y cada modal con `role="dialog"`, `aria-modal="true"` y foco atrapado. Los datos de las maquetas (nombres, correos, direcciones IP, conteos) son inventados.
+
 ## Criterios de aceptación
 
 - Ningún color, radio ni sombra hardcodeado: todo sale de variables o clases del tema.
