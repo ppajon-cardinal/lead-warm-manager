@@ -177,7 +177,7 @@ export function Navbar({
       as="aside"
       variant="dark"
       radius="xl"
-      className="w-full lg:w-[var(--sidebar-width)] lg:shrink-0 pt-6 px-4 pb-4 flex flex-col gap-7"
+      className="w-full lg:w-[var(--sidebar-width)] lg:shrink-0 lg:sticky lg:top-4 lg:h-[calc(100vh-32px)] lg:self-start pt-6 px-4 pb-4 flex flex-col gap-7"
     >
       {/* Marca */}
       <div className="flex items-center gap-3 px-2">

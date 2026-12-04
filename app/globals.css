@@ -97,6 +97,12 @@ body {
   background-color: color-mix(in srgb, var(--surface-muted) 62%, transparent);
 }
 
+.pipeline-column-drop {
+  background-color: var(--brand-soft);
+  outline: 2px solid var(--olive);
+  outline-offset: -2px;
+}
+
 .pipeline-chip {
   display: inline-flex;
   align-items: center;
