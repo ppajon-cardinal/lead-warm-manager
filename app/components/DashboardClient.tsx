@@ -258,12 +258,12 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
     loadData();
   };
 
-  const isTodayTab = activeTab === "today";
+  const isBosqueTab = activeTab === "today" || activeTab === "importer";
 
   return (
     <div
       className={
-        isTodayTab
+        isBosqueTab
           ? "flex flex-col lg:flex-row gap-4 min-h-screen p-4"
           : "flex flex-col lg:flex-row gap-4 min-h-screen lg:h-screen lg:max-h-screen lg:overflow-hidden p-4"
       }
@@ -277,16 +277,25 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
         onLogout={handleLogout}
       />
 
-      {isTodayTab ? (
+      {isBosqueTab ? (
         <main className="flex-1 min-w-0 p-4 lg:pl-2">
-          <TodayView
-            currentUser={currentUser}
-            stats={stats}
-            leads={leads}
-            onNavigate={handleTabChange}
-            onOpenConversation={handleOpenConversation}
-            onStatsChanged={refreshSilently}
-          />
+          {activeTab === "today" ? (
+            <TodayView
+              currentUser={currentUser}
+              stats={stats}
+              leads={leads}
+              onNavigate={handleTabChange}
+              onOpenConversation={handleOpenConversation}
+              onStatsChanged={refreshSilently}
+            />
+          ) : (
+            <CsvUploader
+              sources={sources}
+              cadences={cadences}
+              onImportComplete={handleImportComplete}
+              onNavigate={handleTabChange}
+            />
+          )}
         </main>
       ) : (
         <main className="flex-1 min-w-0 min-h-0 flex flex-col space-y-2 overflow-hidden">
@@ -412,10 +421,6 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
                   initialLeadId={selectedReplyLeadId}
                   onDataChanged={refreshSilently}
                 />
-              )}
-
-              {activeTab === "importer" && (
-                <CsvUploader sources={sources} onImportComplete={handleImportComplete} />
               )}
 
               {activeTab === "resources" && (

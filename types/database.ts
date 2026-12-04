@@ -230,6 +230,7 @@ export interface DomainWarmupSettings {
 export interface ImportBatchResult {
   success: boolean;
   batchId?: string;
+  leadIds?: string[];
   insertedCount: number;
   updatedCount: number;
   skippedCount: number;

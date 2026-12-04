@@ -169,11 +169,22 @@ export const LeadImportSchema = z.object({
 
 export type ValidatedLead = z.infer<typeof LeadImportSchema>;
 
+export type ImportErrorCategory =
+  | "empty_email"
+  | "duplicate_csv"
+  | "blocked_role"
+  | "invalid_syntax";
+
 export interface ImportError {
   row: number;
   email?: string;
   field?: string;
   message: string;
+  category?: ImportErrorCategory;
+  first_name?: string;
+  last_name?: string;
+  company_name?: string;
+  company_country?: string;
 }
 
 export interface CSVImportResult {
@@ -439,12 +450,40 @@ export function parseAndValidateLeadCSV(csvContent: string): Promise<CSVImportRe
         rows.forEach((row, index) => {
           const rowNumber = index + 2;
           const rawEmail = String(row.email || "").trim().toLowerCase();
+          const rowFirstName = row.first_name
+            ? String(row.first_name).trim()
+            : row.name
+              ? String(row.name).trim().split(" ")[0]
+              : "";
+          const rowLastName = row.last_name
+            ? String(row.last_name).trim()
+            : row.name
+              ? String(row.name).trim().split(" ").slice(1).join(" ")
+              : "";
+          const rowIg = row.instagram_handle
+            ? String(row.instagram_handle).trim().replace(/^@+/, "")
+            : "";
+          const rowPhoneExt = row.phone_extension
+            ? String(row.phone_extension).trim()
+            : "";
+          const rowInferredGeo = inferGeoFromSignals(rowPhoneExt, rawEmail);
+          const rowCompanyName = row.company_name
+            ? String(row.company_name).trim()
+            : deriveCompanyName(rowIg, rawEmail);
+          const rowCountry = row.company_country
+            ? String(row.company_country).trim()
+            : rowInferredGeo.country || "";
 
           if (!rawEmail) {
             errors.push({
               row: rowNumber,
               field: "email",
               message: "Fila omitida: el campo de correo electrónico está vacío.",
+              category: "empty_email",
+              first_name: rowFirstName,
+              last_name: rowLastName,
+              company_name: rowCompanyName,
+              company_country: rowCountry,
             });
             return;
           }
@@ -456,6 +495,11 @@ export function parseAndValidateLeadCSV(csvContent: string): Promise<CSVImportRe
               email: rawEmail,
               field: "email",
               message: `Correo duplicado dentro del archivo (${rawEmail}).`,
+              category: "duplicate_csv",
+              first_name: rowFirstName,
+              last_name: rowLastName,
+              company_name: rowCompanyName,
+              company_country: rowCountry,
             });
             return;
           }
@@ -463,11 +507,18 @@ export function parseAndValidateLeadCSV(csvContent: string): Promise<CSVImportRe
           const roleCheck = checkEmailSyntaxAndRole(rawEmail);
           if (roleCheck.blocked) {
             blockedRoleCount++;
+            const isIncompleteFormat =
+              roleCheck.reason === "Formato de email incompleto";
             errors.push({
               row: rowNumber,
               email: rawEmail,
               field: "email",
               message: `Descartado por higiene: ${roleCheck.reason}`,
+              category: isIncompleteFormat ? "invalid_syntax" : "blocked_role",
+              first_name: rowFirstName,
+              last_name: rowLastName,
+              company_name: rowCompanyName,
+              company_country: rowCountry,
             });
             return;
           }
@@ -498,7 +549,7 @@ export function parseAndValidateLeadCSV(csvContent: string): Promise<CSVImportRe
           const baseInterests = parseInterests(row.interests);
           const relevance = scoreLeadRelevance(biography, rawCompanyName, baseInterests);
 
-          const metadata: LeadMetadata = {};
+          const metadata: LeadMetadata = { csv_row: rowNumber };
           if (biography) metadata.biography = biography;
           if (followersNum && !Number.isNaN(followersNum)) metadata.followers = followersNum;
           if (phoneExt) metadata.phone_extension = phoneExt;
@@ -542,6 +593,11 @@ export function parseAndValidateLeadCSV(csvContent: string): Promise<CSVImportRe
                 email: rawEmail,
                 field: issue.path.join("."),
                 message: issue.message,
+                category: "invalid_syntax",
+                first_name: rawFirstName,
+                last_name: rawLastName,
+                company_name: rawCompanyName,
+                company_country: rawLead.company_country,
               });
             });
             return;

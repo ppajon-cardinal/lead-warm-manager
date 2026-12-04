@@ -261,6 +261,7 @@ export async function importLeadsBatch(
       });
 
       let insertedCount = 0;
+      const upsertedLeadIds: string[] = [];
       const COLS_PER_ROW = 17;
 
       for (const leadChunk of chunkArray(leadsToUpsert, CHUNK_SIZE)) {
@@ -323,14 +324,18 @@ export async function importLeadsBatch(
         );
 
         insertedCount += upsertedRows.length;
+        for (const r of upsertedRows) {
+          upsertedLeadIds.push(r.id);
+        }
       }
 
-      return { batchId, insertedCount, createdCompaniesCount };
+      return { batchId, insertedCount, createdCompaniesCount, leadIds: upsertedLeadIds };
     });
 
     return {
       success: true,
       batchId: txResult.batchId,
+      leadIds: txResult.leadIds,
       insertedCount: txResult.insertedCount,
       updatedCount: 0,
       skippedCount,
@@ -351,6 +356,99 @@ export async function importLeadsBatch(
       mxInvalidCount: 0,
       createdCompaniesCount: 0,
       error: err?.message || "Error al procesar el lote de leads.",
+    };
+  }
+}
+
+export interface PreImportValidationSummary {
+  suppressedEmails: string[];
+  existingEmails: Record<string, string>;
+  invalidMxEmails: string[];
+}
+
+/**
+ * Evalúa antes de guardar qué correos de un archivo CSV están en lista de bajas/supresión,
+ * cuáles ya existen en la tabla leads y cuáles carecen de registros MX válidos.
+ */
+export async function previewImportEmailsValidation(
+  emails: string[],
+  options: { verifyMx?: boolean } = {}
+): Promise<PreImportValidationSummary> {
+  try {
+    await requireAuth();
+    const cleanEmails = Array.from(
+      new Set(
+        (emails || [])
+          .map((e) => (e || "").toLowerCase().trim())
+          .filter((e) => e.includes("@"))
+      )
+    );
+
+    if (cleanEmails.length === 0) {
+      return {
+        suppressedEmails: [],
+        existingEmails: {},
+        invalidMxEmails: [],
+      };
+    }
+
+    const suppressedSet = new Set<string>();
+    const existingEmails: Record<string, string> = {};
+
+    for (const chunk of chunkArray(cleanEmails, 1000)) {
+      const [supRes, existingRes] = await Promise.all([
+        query<{ email: string }>(
+          "SELECT email FROM suppression_list WHERE email = ANY($1::text[])",
+          [chunk]
+        ),
+        query<{ id: string; email: string; status: string }>(
+          "SELECT id, email, status FROM leads WHERE email = ANY($1::text[])",
+          [chunk]
+        ),
+      ]);
+
+      for (const row of supRes.rows) {
+        suppressedSet.add(row.email.toLowerCase().trim());
+      }
+
+      for (const row of existingRes.rows) {
+        const em = row.email.toLowerCase().trim();
+        if (row.status === "unsubscribed" || row.status === "bounced") {
+          suppressedSet.add(em);
+        } else if (!suppressedSet.has(em)) {
+          existingEmails[em] = row.id;
+        }
+      }
+    }
+
+    const invalidMxEmails: string[] = [];
+    if (options.verifyMx !== false) {
+      const candidatesForMx = cleanEmails.filter(
+        (em) => !suppressedSet.has(em) && !existingEmails[em]
+      );
+      if (candidatesForMx.length > 0) {
+        const mxMap = await verifyEmailsBatchMx(candidatesForMx);
+        for (const em of candidatesForMx) {
+          const domain = em.split("@")[1] || "";
+          const mx = mxMap.get(domain);
+          if (mx && !mx.valid) {
+            invalidMxEmails.push(em);
+          }
+        }
+      }
+    }
+
+    return {
+      suppressedEmails: Array.from(suppressedSet),
+      existingEmails,
+      invalidMxEmails,
+    };
+  } catch (err) {
+    console.error("[Leads] Error en previewImportEmailsValidation:", err);
+    return {
+      suppressedEmails: [],
+      existingEmails: {},
+      invalidMxEmails: [],
     };
   }
 }

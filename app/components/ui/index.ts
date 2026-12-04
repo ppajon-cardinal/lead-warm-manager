@@ -12,3 +12,23 @@ export {
   type ProgressBarProps,
   type ProgressTone,
 } from "./ProgressBar";
+export {
+  SegmentedControl,
+  type SegmentedControlProps,
+  type SegmentedOption,
+} from "./SegmentedControl";
+export {
+  Field,
+  Select,
+  type FieldProps,
+  type SelectProps,
+  type ControlSize,
+} from "./Field";
+export {
+  DataTable,
+  DataTableHead,
+  DataTableHeaderCell,
+  DataTableBody,
+  DataTableRow,
+  DataTableCell,
+} from "./DataTable";
