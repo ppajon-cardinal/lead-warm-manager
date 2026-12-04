@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { RefreshCw, Sparkles, X } from "lucide-react";
+import { Button, Card } from "@/app/components/ui";
 
 interface VersionWatcherProps {
   initialVersion: string;
@@ -30,7 +31,7 @@ export function VersionWatcher({ initialVersion }: VersionWatcherProps) {
           setHasUpdate(true);
         }
       } catch {
-        // Ignorar errores transitorios mientras Coolify reinicia el contenedor
+        // Ignorar errores transitorios mientras el servidor reinicia el contenedor
       }
     };
 
@@ -42,57 +43,73 @@ export function VersionWatcher({ initialVersion }: VersionWatcherProps) {
     };
 
     window.addEventListener("focus", onFocusOrVisible);
-    document.addEventListener("visibilitychange", onFocusOrVisible);
+    window.addEventListener("visibilitychange", onFocusOrVisible);
 
     return () => {
       cancelled = true;
       clearInterval(interval);
       window.removeEventListener("focus", onFocusOrVisible);
-      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      window.removeEventListener("visibilitychange", onFocusOrVisible);
     };
   }, [initialVersion]);
 
   if (!hasUpdate || dismissed) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl border border-indigo-200 bg-white p-4 shadow-2xl animate-in fade-in slide-in-from-bottom-3">
+    <Card
+      as="div"
+      role="status"
+      aria-live="polite"
+      className="fixed bottom-4 right-4 z-50 w-[calc(100vw-32px)] max-w-[380px] rounded-xl border-border-strong shadow-lg p-4"
+    >
       <div className="flex items-start gap-3">
-        <div className="rounded-xl bg-indigo-600 p-2 text-white shrink-0">
-          <Sparkles className="h-4 w-4" />
-        </div>
+        <span className="w-10 h-10 rounded-full bg-brand text-on-brand border border-olive inline-flex items-center justify-center shrink-0">
+          <Sparkles className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+        </span>
+
         <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between gap-2">
-            <h4 className="text-xs font-bold text-slate-900">
+          <div className="flex items-start justify-between gap-2">
+            <h4 className="font-display text-[15px] leading-[20px] font-semibold text-ink">
               Nueva versión disponible
             </h4>
             <button
+              type="button"
+              aria-label="Ocultar aviso"
               onClick={() => setDismissed(true)}
-              className="text-slate-400 hover:text-slate-600 cursor-pointer"
-              title="Ocultar aviso"
+              className="w-7 h-7 -mt-1 -mr-1 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
             </button>
           </div>
-          <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
-            Se publicó una actualización en el servidor. Recargá la página para usar la versión más reciente.
+
+          <p className="text-[13px] leading-[18px] text-ink-muted mt-1">
+            Se publicó una actualización en el servidor. Recargá la página para
+            usar la versión más reciente.
           </p>
-          <div className="mt-2.5 flex items-center gap-2">
-            <button
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() => window.location.reload()}
-              className="flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-[11px] font-semibold text-white shadow-xs cursor-pointer"
             >
-              <RefreshCw className="h-3 w-3" />
-              <span>Recargar ahora</span>
-            </button>
-            <button
+              <RefreshCw
+                className="w-3.5 h-3.5 shrink-0"
+                strokeWidth={1.9}
+                aria-hidden="true"
+              />
+              Recargar ahora
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => setDismissed(true)}
-              className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
             >
               Más tarde
-            </button>
+            </Button>
           </div>
         </div>
       </div>
-    </div>
+    </Card>
   );
 }
