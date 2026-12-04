@@ -1264,10 +1264,10 @@ export function TodayView({
                     </span>
                     <button
                       type="button"
-                      onClick={() => onNavigate("analytics")}
+                      onClick={() => onNavigate("envios")}
                       className="text-warning-fg font-bold underline text-left mt-1 cursor-pointer w-fit rounded-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
-                      Ver fallos en analítica
+                      Ver fallos en Envíos
                     </button>
                   </div>
                 </div>
@@ -1296,10 +1296,10 @@ export function TodayView({
                     <span className="break-words">{imapError}</span>
                     <button
                       type="button"
-                      onClick={() => onNavigate("analytics")}
+                      onClick={() => onNavigate("envios")}
                       className="text-danger-fg font-bold underline text-left mt-1 cursor-pointer w-fit rounded-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                     >
-                      Revisar conexión en analítica
+                      Revisar conexión en Envíos
                     </button>
                   </div>
                 </div>

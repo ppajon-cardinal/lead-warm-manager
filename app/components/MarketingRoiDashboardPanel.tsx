@@ -23,6 +23,9 @@ interface MarketingRoiDashboardPanelProps {
   sources: LeadSource[];
   filters: MarketingRoiFilters;
   onChangeFilters: (next: MarketingRoiFilters) => void;
+  onRefresh?: () => Promise<void> | void;
+  onOpenInvestments?: () => void;
+  onOpenDerivados?: () => void;
 }
 
 function fmtUsd(val: number | null | undefined): string {

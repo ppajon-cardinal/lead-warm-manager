@@ -7,8 +7,10 @@ import {
   SquareKanban,
   MessageSquare,
   Upload,
+  Briefcase,
+  BarChart3,
   Workflow,
-  LineChart,
+  Send,
   Folder,
   Shield,
   LogOut,
@@ -22,9 +24,11 @@ export type NavTab =
   | "kanban"
   | "replies"
   | "importer"
-  | "resources"
+  | "derivados"
+  | "resultados"
   | "cadences"
-  | "analytics"
+  | "envios"
+  | "resources"
   | "access";
 
 interface NavbarProps {
@@ -94,6 +98,27 @@ export function Navbar({
     },
   ];
 
+  const comercialItems: Array<{
+    id: NavTab;
+    label: string;
+    icon: React.ReactNode;
+  }> = [
+    {
+      id: "derivados",
+      label: "Derivados a comercial",
+      icon: (
+        <Briefcase className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+      ),
+    },
+    {
+      id: "resultados",
+      label: "Resultados",
+      icon: (
+        <BarChart3 className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+      ),
+    },
+  ];
+
   const automatizacionItems: Array<{
     id: NavTab;
     label: string;
@@ -106,11 +131,9 @@ export function Navbar({
       icon: <Workflow className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />,
     },
     {
-      id: "analytics",
-      label: "Analítica",
-      icon: (
-        <LineChart className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />
-      ),
+      id: "envios",
+      label: "Envíos",
+      icon: <Send className="w-5 h-5 shrink-0" strokeWidth={1.9} aria-hidden="true" />,
     },
     {
       id: "resources",
@@ -198,6 +221,11 @@ export function Navbar({
       <nav aria-label="Principal" className="flex flex-col gap-1">
         <div className="type-overline sidebar-muted px-[14px] pb-2">Prospección</div>
         {prospeccionItems.map(renderNavButton)}
+
+        <div className="type-overline sidebar-muted px-[14px] pt-5 pb-2">
+          Comercial
+        </div>
+        {comercialItems.map(renderNavButton)}
 
         <div className="type-overline sidebar-muted px-[14px] pt-5 pb-2">
           Automatización

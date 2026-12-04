@@ -7,7 +7,9 @@ import { KanbanBoard } from "@/app/components/KanbanBoard";
 import { CsvUploader } from "@/app/components/CsvUploader";
 import { ResourcesView } from "@/app/components/ResourcesView";
 import { CadencesView } from "@/app/components/CadencesView";
-import { AnalyticsView } from "@/app/components/AnalyticsView";
+import { ResultadosView } from "@/app/components/ResultadosView";
+import { DerivadosView } from "@/app/components/DerivadosView";
+import { EnviosView } from "@/app/components/EnviosView";
 import { AccessControlView } from "@/app/components/AccessControlView";
 import { RepliesInboxView } from "@/app/components/RepliesInboxView";
 import { LeadModal } from "@/app/components/LeadModal";
@@ -262,7 +264,10 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
     activeTab === "today" ||
     activeTab === "importer" ||
     activeTab === "kanban" ||
-    activeTab === "cadences";
+    activeTab === "cadences" ||
+    activeTab === "resultados" ||
+    activeTab === "derivados" ||
+    activeTab === "envios";
 
   return (
     <div
@@ -305,6 +310,23 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
               resources={resources}
               leads={leads}
               onRefresh={loadData}
+            />
+          ) : activeTab === "resultados" ? (
+            <ResultadosView
+              sources={sources}
+              onNavigate={handleTabChange}
+            />
+          ) : activeTab === "derivados" ? (
+            <DerivadosView
+              sources={sources}
+              onOpenConversation={handleOpenConversation}
+            />
+          ) : activeTab === "envios" ? (
+            <EnviosView
+              quota={stats?.quota}
+              onSourcesUpdated={refreshSilently}
+              onOpenReplies={() => handleTabChange("replies")}
+              onOpenConversation={handleOpenConversation}
             />
           ) : (
             <KanbanBoard
@@ -435,13 +457,6 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
 
               {activeTab === "resources" && (
                 <ResourcesView resources={resources} onRefresh={loadData} />
-              )}
-
-              {activeTab === "analytics" && (
-                <AnalyticsView
-                  onSourcesUpdated={refreshSilently}
-                  onOpenConversation={handleOpenConversation}
-                />
               )}
 
               {activeTab === "access" && currentUser?.role === "admin" && (
