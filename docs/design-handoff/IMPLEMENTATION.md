@@ -96,6 +96,43 @@ Rediseño de `app/components/CadencesView.tsx`. **No cambia lógica ni Server Ac
 - Reglas de contenido: no se puede quitar el último paso; «Esperar» en días enteros ≥ 0 (el paso 1 es 0).
 - Accesibilidad: lista de pasos navegable con teclado, `aria-current="step"` en el activo, etiquetas visibles en todos los campos.
 
+## Fase 7: «Analítica» se reparte en tres secciones (`screens/analitica-mapa.html` y siguientes)
+
+Hoy `AnalyticsView.tsx` junta cinco subpestañas (`roi`, `leads`, `investments`, `deliverability`, `schedule`) con trabajos distintos. Se separan en **páginas propias** y **Analítica deja de existir en el menú**. **No cambia ninguna función, Server Action ni esquema**: los componentes `MarketingRoiDashboardPanel`, `MarketingLeadsPanel`, `MarketingInvestmentsPanel` y `SendingSchedulePanel` se reutilizan, solo cambian de lugar y de presentación. Empezá por `screens/analitica-mapa.html`, que explica el reparto.
+
+**Menú lateral nuevo** (`Navbar.tsx`; los `NavTab` internos pueden cambiar o conservarse, a tu criterio)
+- Prospección: Hoy, Pipeline, Respuestas, Importar leads.
+- **Comercial**: Derivados a comercial, Resultados.
+- Automatización: Secuencias, **Envíos**, Recursos, Accesos.
+- Sacá «Analítica».
+
+**Cada pestaña actual pasa a:**
+| Antes | Ahora | Maqueta |
+|---|---|---|
+| Tablero CPL & ROI | Resultados › Resumen | `resultados.html` |
+| Inversiones USD | Resultados › Inversión | `resultados-inversion.html` |
+| Leads Entregados | Derivados a comercial (página propia) | `derivados.html` |
+| Entregabilidad & IMAP | Envíos › Salud | `envios-salud.html` |
+| Agenda de Envíos (ART) | Envíos › Horarios | `envios-horarios.html` |
+
+**Reglas comunes**
+- Páginas con pestañas (Resultados y Envíos): máximo 2, como navegación de página (subrayado `olive` en la activa, `aria-current="page"`), no el selector segmentado. Cada pestaña puede tener su propia ruta o estado, pero conservá el filtro de período entre Resumen e Inversión.
+- Carga de datos de `getAnalyticsDashboard` y `getMarketingRoiOverview`: pedí solo lo que cada página necesita (Resultados e Inversión usan ROI; Envíos usa el dashboard de entregabilidad; Derivados usa `marketingLeads`). Si hoy se cargan todos juntos y separarlos es simple, hacelo; si no, dejá la carga compartida y avisame.
+- Textos sin jerga: «Tanda» y «Dry Run» pasan a «Simular tanda» y «Enviar tanda ahora»; «Entregabilidad & IMAP» se explica con palabras (Salud, Casilla de respuestas); cifras en es-AR (1.240, 1,4 %, USD 4.820).
+- Mismas reglas de estilo de las fases anteriores: lima solo de relleno, sin botones negros, vidrio solo en indicadores (tarjetas métricas) y en el panel lateral de Derivados; tablas y formularios sólidos; solo tokens.
+
+**Resultados › Resumen**: filtros (Desde, Hasta, Fuente, atajos de período, «Actualizar datos»), cinco indicadores (Inversión, Leads a comercial, Costo por lead, Ventas cerradas y, destacado en lima, Retorno de la inversión con el costo por venta debajo), «Del contacto a la venta» (barras horizontales con el porcentaje de paso entre etapas, usando `funnel`), «Rendimiento por fuente» (`sourceBreakdown`, retorno con badge y check) y «Equipo comercial» (`salesRepBreakdown`). Las barras usan `olive`, nunca `brand` solo.
+
+**Resultados › Inversión**: formulario fijo a la izquierda (concepto, monto, fecha, categoría, fuente vinculada con la ayuda «Si el gasto es de una sola fuente, vinculalo…») y lista a la derecha con el total del período y eliminar por fila (con confirmación).
+
+**Derivados a comercial**: botón primario «Registrar lead manual» y secundario «Copiar enlace para comercial». Filtros por etapa como chips con conteos (Todos, Derivados, En gestión, Cotizados, Ganados, Perdidos, No califican), búsqueda y filtros de vendedor, fuente y canal. Tabla compacta (lead y agencia, origen y canal, derivado a, etapa, monto) **sin columna de acciones**: al elegir una fila se abre el panel lateral «Actualizar avance» (etapa, monto, referencia de Odoo, comentarios, «Guardar cambios», «Cerrar» y «Copiar enlace público para el vendedor»). Mapeá las etapas a los badges: Derivado = info, En gestión = warning, Cotizado = info, Ganado = success, Perdido = danger, No califica = neutral. El modal actual «Registrar lead manual» sigue siendo modal.
+
+**Envíos › Salud**: tarjeta de estado con badge y botón «Pausar envíos» (alterna a «Reanudar envíos»), barra de envíos del día contra el tope, cinco indicadores (Enviados, Entregados, Aperturas con aclaración de que es orientativo, Clics, Rebotes con el límite configurado), «Envíos con error» y «Casilla de respuestas» (IMAP: estado, última revisión, «Revisar casilla ahora» y la lista de lo detectado con badges Respuesta humana / Fuera de oficina / Rebote, enlace a Respuestas). Si IMAP no está configurado, mostrá el aviso con las variables que faltan.
+
+**Envíos › Horarios**: aviso fijo de que todo es hora Argentina (con la hora actual), «Agenda general» (remitente, desde/hasta, días como chips, tope diario, correos por tanda, minutos entre tandas, pausa entre correos, interruptores de texto plano y pie de baja), «Agenda por base o mercado» (tabla con badge de horario general/propio y estado ahora, «Editar», «Nueva base») y «Probar una tanda» al final, con la advertencia de que enviar manda correos reales. «Guardar agenda general» es el único botón primario. Pedí confirmación al salir con cambios sin guardar.
+
+**Datos de ejemplo**: todas las cifras y nombres de las maquetas son inventados; usá los reales. El texto «Costo por venta» (CAC) y «Promedio de cierre» solo se muestran si el dato existe.
+
 ## Criterios de aceptación
 
 - Ningún color, radio ni sombra hardcodeado: todo sale de variables o clases del tema.

@@ -17,6 +17,10 @@ Rediseño visual de Lead Warm Manager (Latincoming) con dos pantallas nuevas y u
 | `screens/pipeline-tabla.html` | Maqueta de **Pipeline**, vista tabla con selección y acciones masivas |
 | `screens/secuencias-lista.html` | Maqueta de **Secuencias**, listado |
 | `screens/secuencias-editor.html` | Maqueta de **Secuencias**, editor de pasos (página completa) |
+| `screens/analitica-mapa.html` | **Mapa de estructura**: cómo se reparte «Analítica» |
+| `screens/resultados.html`, `resultados-inversion.html` | **Resultados**: resumen e inversión |
+| `screens/derivados.html` | **Derivados a comercial** |
+| `screens/envios-salud.html`, `envios-horarios.html` | **Envíos**: salud y horarios |
 
 Las maquetas son HTML autocontenido: se abren con doble clic en el navegador. Los datos que muestran son de ejemplo.
 
