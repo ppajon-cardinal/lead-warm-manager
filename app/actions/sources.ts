@@ -76,6 +76,7 @@ export async function createLeadSource(input: {
 export async function updateLeadSourceSchedule(
   sourceId: string,
   input: {
+    name?: string;
     use_custom_schedule?: boolean;
     active_days?: number[];
     send_window_start?: string;
@@ -86,6 +87,15 @@ export async function updateLeadSourceSchedule(
 ): Promise<{ success: boolean; error?: string }> {
   try {
     await requireAuth(["admin", "operator"]);
+    const safeName =
+      input.name !== undefined ? input.name.trim() : undefined;
+    if (input.name !== undefined && !safeName) {
+      return {
+        success: false,
+        error: "El nombre de la base no puede quedar vacío.",
+      };
+    }
+
     const safeDays =
       input.active_days !== undefined
         ? input.active_days.filter((d) => d >= 1 && d <= 7)
@@ -93,15 +103,17 @@ export async function updateLeadSourceSchedule(
 
     await query(
       `UPDATE lead_sources
-       SET use_custom_schedule = COALESCE($1, use_custom_schedule),
-           active_days = COALESCE($2::int[], active_days),
-           send_window_start = COALESCE($3, send_window_start),
-           send_window_end = COALESCE($4, send_window_end),
-           is_sending_paused = COALESCE($5, is_sending_paused),
-           annual_cost_usd = COALESCE($6, annual_cost_usd),
+       SET name = COALESCE($1, name),
+           use_custom_schedule = COALESCE($2, use_custom_schedule),
+           active_days = COALESCE($3::int[], active_days),
+           send_window_start = COALESCE($4, send_window_start),
+           send_window_end = COALESCE($5, send_window_end),
+           is_sending_paused = COALESCE($6, is_sending_paused),
+           annual_cost_usd = COALESCE($7, annual_cost_usd),
            updated_at = now()
-       WHERE id = $7`,
+       WHERE id = $8`,
       [
+        safeName ?? null,
         input.use_custom_schedule ?? null,
         safeDays ?? null,
         input.send_window_start ?? null,

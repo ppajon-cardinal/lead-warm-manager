@@ -21,6 +21,10 @@ export interface RunOutreachBatchOptions {
 
 export interface BatchResultItem {
   leadEmail: string;
+  leadName?: string;
+  companyLine?: string;
+  cadenceName?: string;
+  subject?: string;
   baseName: string;
   status: string;
   stepOrder: number;
@@ -181,9 +185,10 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
   let emailsHandledInBatch = 0;
   let actualEmailsSent = 0;
   let skippedByScheduleCount = 0;
+  let dryRunOmittedPreviewCount = 0;
 
   for (let i = 0; i < candidateEnrollments.length; i++) {
-    if (emailsHandledInBatch >= maxToProcess) {
+    if (!dryRun && emailsHandledInBatch >= maxToProcess) {
       break;
     }
 
@@ -191,19 +196,31 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
     const lead = enrollment.lead;
     const cadence = enrollment.cadence;
     const source = lead?.source;
-    const baseName = source?.name || "Global (Sin base)";
+    const baseName = source?.name || "Sin base";
 
     if (!lead || !cadence || !cadence.is_active) {
       continue;
     }
 
+    const leadName =
+      [lead.first_name, lead.last_name].filter(Boolean).join(" ").trim() ||
+      undefined;
+    const companyLine =
+      [lead.company?.name, lead.company?.country]
+        .filter(Boolean)
+        .join(" · ") || undefined;
+    const cadenceName = cadence.name || undefined;
+
+    const steps = [...(cadence.steps || [])].sort(
+      (a: any, b: any) => a.step_order - b.step_order
+    );
+    const currentStep = steps.find(
+      (s: any) => s.step_order === enrollment.current_step_order
+    );
+
     // Verificar pausa por base y ventana horaria en Argentina (si no es force)
     if (!force) {
-      if (source?.is_sending_paused) {
-        skippedByScheduleCount++;
-        continue;
-      }
-
+      const isBasePaused = Boolean(source?.is_sending_paused);
       const scheduleCfg: ScheduleWindowConfig = source?.use_custom_schedule
         ? {
             active_days: source.active_days ?? [1, 2, 3, 4, 5],
@@ -211,12 +228,45 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
             send_window_end: source.send_window_end ?? "18:00",
           }
         : globalSchedule;
-
       const windowCheck = isWithinArgentinaSchedule(scheduleCfg, now);
-      if (!windowCheck.allowed) {
+
+      if (isBasePaused || !windowCheck.allowed) {
         skippedByScheduleCount++;
+        if (dryRun && currentStep && dryRunOmittedPreviewCount < 25) {
+          dryRunOmittedPreviewCount++;
+          const previewSubject =
+            currentStep.channel === "email"
+              ? renderEmailTemplate({
+                  subject:
+                    currentStep.template_subject ||
+                    `Colaboración B2B — ${cadence.name}`,
+                  body: currentStep.template_body,
+                  lead,
+                  resource: currentStep.resource,
+                  includeUnsubscribeFooter: false,
+                }).subject
+              : currentStep.template_subject || `Paso manual (${currentStep.channel})`;
+
+          results.push({
+            leadEmail: lead.email,
+            leadName,
+            companyLine,
+            cadenceName,
+            subject: previewSubject,
+            baseName,
+            status: isBasePaused
+              ? "skipped_paused_base"
+              : "skipped_outside_schedule",
+            stepOrder: currentStep.step_order,
+          });
+        }
         continue;
       }
+    }
+
+    // En simulación, si ya cubrimos el cupo de esta tanda, no sumamos más envíos listos
+    if (dryRun && emailsHandledInBatch >= maxToProcess) {
+      continue;
     }
 
     // Verificar si el lead fue suprimido, rebotado o ya respondió
@@ -239,6 +289,9 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
       }
       results.push({
         leadEmail: lead.email,
+        leadName,
+        companyLine,
+        cadenceName,
         baseName,
         status: "skipped_protected",
         stepOrder: enrollment.current_step_order,
@@ -248,13 +301,6 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
       });
       continue;
     }
-
-    const steps = [...(cadence.steps || [])].sort(
-      (a: any, b: any) => a.step_order - b.step_order
-    );
-    const currentStep = steps.find(
-      (s: any) => s.step_order === enrollment.current_step_order
-    );
 
     if (!currentStep) {
       if (!dryRun) {
@@ -275,6 +321,10 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
     if (currentStep.channel !== "email") {
       results.push({
         leadEmail: lead.email,
+        leadName,
+        companyLine,
+        cadenceName,
+        subject: `Paso manual (${currentStep.channel})`,
         baseName,
         status: "awaiting_manual_step",
         stepOrder: currentStep.step_order,
@@ -301,6 +351,10 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
     if (dryRun) {
       results.push({
         leadEmail: lead.email,
+        leadName,
+        companyLine,
+        cadenceName,
+        subject: rendered.subject,
         baseName,
         status: "dry_run_ready",
         stepOrder: currentStep.step_order,
@@ -436,7 +490,7 @@ export async function runOutreachBatch(options: RunOutreachBatchOptions = {}) {
     ok: true,
     dryRun,
     argTime: getArgentinaNowParts(now).dateTimeStr,
-    processed: results.length,
+    processed: dryRun ? emailsHandledInBatch : results.length,
     skippedByScheduleCount,
     quotaBeforeRun: quota,
     results,

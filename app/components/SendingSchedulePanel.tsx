@@ -56,6 +56,10 @@ export interface SendingSchedulePanelProps {
 interface BatchRunItem {
   status: string;
   leadEmail: string;
+  leadName?: string;
+  companyLine?: string;
+  cadenceName?: string;
+  subject?: string;
   baseName: string;
   stepOrder: number;
   note?: string;
@@ -233,6 +237,7 @@ export function SendingSchedulePanel({
 
   // Modal: Editar base (pestaña Bases y mercados)
   const [editingBase, setEditingBase] = useState<SourceWithStats | null>(null);
+  const [baseName, setBaseName] = useState("");
   const [baseCustom, setBaseCustom] = useState(false);
   const [baseDays, setBaseDays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [baseStart, setBaseStart] = useState("09:00");
@@ -408,6 +413,7 @@ export function SendingSchedulePanel({
 
   const handleOpenEditBase = (src: SourceWithStats) => {
     setEditingBase(src);
+    setBaseName(src.name);
     setBaseCustom(Boolean(src.use_custom_schedule));
     setBaseDays(
       Array.isArray(src.active_days) && src.active_days.length > 0
@@ -426,6 +432,7 @@ export function SendingSchedulePanel({
     setFeedback(null);
     try {
       const res = await updateLeadSourceSchedule(editingBase.id, {
+        name: baseName.trim(),
         use_custom_schedule: baseCustom,
         active_days: baseDays,
         send_window_start: baseStart,
@@ -434,10 +441,11 @@ export function SendingSchedulePanel({
       });
 
       if (res.success) {
+        const updatedName = baseName.trim() || editingBase.name;
         setEditingBase(null);
         setFeedback({
           type: "ok",
-          text: `Base «${editingBase.name}» actualizada.`,
+          text: `Base «${updatedName}» actualizada.`,
         });
         await onRefresh();
         onSourcesUpdated?.();
@@ -544,15 +552,34 @@ export function SendingSchedulePanel({
     }
   };
 
-  const simResults = simOutput?.results || [];
+  const simResults = useMemo(() => {
+    const raw = simOutput?.results || [];
+    const orderRank = (status: string) => {
+      if (status === "dry_run_ready") return 0;
+      if (status === "skipped_outside_schedule") return 1;
+      if (status === "skipped_paused_base") return 2;
+      return 3;
+    };
+    return [...raw].sort((a, b) => orderRank(a.status) - orderRank(b.status));
+  }, [simOutput]);
+
   const simWouldSendCount = simResults.filter(
     (r) => r.status === "dry_run_ready"
   ).length;
+  const simScheduleSkippedInResults = simResults.filter(
+    (r) =>
+      r.status === "skipped_outside_schedule" ||
+      r.status === "skipped_paused_base"
+  ).length;
   const simOtherOmittedCount = simResults.filter(
-    (r) => r.status !== "dry_run_ready"
+    (r) =>
+      r.status !== "dry_run_ready" &&
+      r.status !== "skipped_outside_schedule" &&
+      r.status !== "skipped_paused_base"
   ).length;
   const simTotalOmittedCount =
-    (simOutput?.skippedByScheduleCount ?? 0) + simOtherOmittedCount;
+    Math.max(simOutput?.skippedByScheduleCount ?? 0, simScheduleSkippedInResults) +
+    simOtherOmittedCount;
 
   const displayedEditDays = baseCustom
     ? baseDays
@@ -1134,28 +1161,34 @@ export function SendingSchedulePanel({
                       const matchedLead = leadByEmail.get(
                         r.leadEmail.trim().toLowerCase()
                       );
-                      const fullName = matchedLead
-                        ? [matchedLead.first_name, matchedLead.last_name]
-                            .filter(Boolean)
-                            .join(" ")
-                            .trim()
-                        : "";
-                      const companyLine = matchedLead
-                        ? [
-                            matchedLead.company?.name,
-                            matchedLead.company?.country,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")
-                        : "";
+                      const fullName =
+                        r.leadName ||
+                        (matchedLead
+                          ? [matchedLead.first_name, matchedLead.last_name]
+                              .filter(Boolean)
+                              .join(" ")
+                              .trim()
+                          : "");
+                      const companyLine =
+                        r.companyLine ||
+                        (matchedLead
+                          ? [
+                              matchedLead.company?.name,
+                              matchedLead.company?.country,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")
+                          : "");
                       const matchedCadence = matchedLead?.enrollment?.cadence_id
                         ? cadenceById.get(matchedLead.enrollment.cadence_id)
                         : undefined;
-                      const stepLabel = matchedCadence
-                        ? `${matchedCadence.name} · paso ${fmtIntAr(
-                            r.stepOrder
-                          )}`
+                      const cadenceTitle =
+                        r.cadenceName || matchedCadence?.name || "";
+                      const stepLabel = cadenceTitle
+                        ? `${cadenceTitle} · paso ${fmtIntAr(r.stepOrder)}`
                         : `Paso ${fmtIntAr(r.stepOrder)}`;
+                      const subjectText =
+                        r.subject || extractSubjectFromNote(r.note);
 
                       return (
                         <DataTableRow key={`${r.leadEmail}-${idx}`}>
@@ -1175,7 +1208,7 @@ export function SendingSchedulePanel({
                           </DataTableCell>
 
                           <DataTableCell className="max-w-[340px] truncate">
-                            {extractSubjectFromNote(r.note)}
+                            {subjectText}
                           </DataTableCell>
 
                           <DataTableCell className="whitespace-nowrap text-ink-muted">
@@ -1185,6 +1218,10 @@ export function SendingSchedulePanel({
                           <DataTableCell className="whitespace-nowrap">
                             {r.status === "dry_run_ready" ? (
                               <Badge tone="success">Se enviaría</Badge>
+                            ) : r.status === "skipped_outside_schedule" ? (
+                              <Badge tone="neutral">Fuera de horario</Badge>
+                            ) : r.status === "skipped_paused_base" ? (
+                              <Badge tone="warning">Base pausada</Badge>
                             ) : r.status === "skipped_protected" ? (
                               <Badge tone="warning">Protegido / baja</Badge>
                             ) : r.status === "awaiting_manual_step" ? (
@@ -1447,8 +1484,9 @@ export function SendingSchedulePanel({
               <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
                 <span>Nombre de la base</span>
                 <Field
-                  value={editingBase.name}
-                  disabled
+                  required
+                  value={baseName}
+                  onChange={(e) => setBaseName(e.target.value)}
                   className="font-normal"
                 />
               </label>
