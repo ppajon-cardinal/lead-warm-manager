@@ -23,6 +23,7 @@ Rediseño visual de Lead Warm Manager (Latincoming) con dos pantallas nuevas y u
 | `screens/envios-salud.html`, `envios-horarios.html` | **Envíos**: salud y horarios |
 | `screens/recursos-biblioteca.html`, `recursos-nuevo.html` | **Recursos**: biblioteca y alta |
 | `screens/accesos-usuarios.html`, `accesos-actividad.html`, `accesos-nuevo.html` | **Accesos**: usuarios, actividad y nuevo usuario |
+| `screens/respuestas-bandeja.html`, `respuestas-derivada.html` | **Respuestas**: bandeja, derivación y conversación ya derivada |
 
 Las maquetas son HTML autocontenido: se abren con doble clic en el navegador. Los datos que muestran son de ejemplo.
 

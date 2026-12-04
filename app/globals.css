@@ -444,6 +444,124 @@ body {
   }
 }
 
+/* Bandeja de Respuestas (Fase 9) */
+.replies-inbox-grid {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+}
+
+@media (max-width: 1024px) {
+  .replies-inbox-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.handoff-fields-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .handoff-fields-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.thread-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-left: 4px solid transparent;
+  background: transparent;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.thread-row:first-child {
+  border-top: 0;
+}
+
+.thread-row:hover {
+  background-color: var(--surface-muted);
+}
+
+.thread-row-active {
+  background-color: var(--brand-soft);
+  border-left-color: var(--olive);
+}
+
+.thread-row-active:hover {
+  background-color: var(--brand-soft);
+}
+
+.thread-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.quote-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.quote-toggle:hover {
+  background-color: var(--surface-muted);
+  color: var(--ink);
+}
+
+.quote-toggle:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.bosque-check-box {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  border: 1.5px solid var(--border-strong);
+  background-color: var(--surface);
+  color: transparent;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.bosque-check-input:checked + .bosque-check-box {
+  background-color: var(--brand);
+  border-color: var(--olive);
+  color: var(--on-brand);
+}
+
+.bosque-check-input:focus-visible + .bosque-check-box {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass {
     background: var(--glass-fill-strong);
