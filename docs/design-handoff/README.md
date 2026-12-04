@@ -20,7 +20,7 @@ Rediseño visual de Lead Warm Manager (Latincoming) con dos pantallas nuevas y u
 | `screens/analitica-mapa.html` | **Mapa de estructura**: cómo se reparte «Analítica» |
 | `screens/resultados.html`, `resultados-inversion.html` | **Resultados**: resumen e inversión |
 | `screens/derivados.html` | **Derivados a comercial** |
-| `screens/envios-salud.html`, `envios-horarios.html` | **Envíos**: salud y horarios |
+| `screens/envios-salud.html`, `envios-horarios.html`, `envios-bases.html`, `envios-bases-editar.html`, `envios-pruebas.html` | **Envíos**: salud, horarios, bases y mercados, y pruebas |
 | `screens/recursos-biblioteca.html`, `recursos-nuevo.html` | **Recursos**: biblioteca y alta |
 | `screens/accesos-usuarios.html`, `accesos-actividad.html`, `accesos-nuevo.html` | **Accesos**: usuarios, actividad y nuevo usuario |
 | `screens/respuestas-bandeja.html`, `respuestas-derivada.html` | **Respuestas**: bandeja, derivación y conversación ya derivada |

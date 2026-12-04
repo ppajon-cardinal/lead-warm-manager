@@ -113,10 +113,10 @@ Hoy `AnalyticsView.tsx` junta cinco subpestañas (`roi`, `leads`, `investments`,
 | Inversiones USD | Resultados › Inversión | `resultados-inversion.html` |
 | Leads Entregados | Derivados a comercial (página propia) | `derivados.html` |
 | Entregabilidad & IMAP | Envíos › Salud | `envios-salud.html` |
-| Agenda de Envíos (ART) | Envíos › Horarios | `envios-horarios.html` |
+| Agenda de Envíos (ART) | Envíos › Horarios, Bases y mercados, Pruebas | `envios-horarios.html`, `envios-bases.html`, `envios-pruebas.html` |
 
 **Reglas comunes**
-- Páginas con pestañas (Resultados y Envíos): máximo 2, como navegación de página (subrayado `olive` en la activa, `aria-current="page"`), no el selector segmentado. Cada pestaña puede tener su propia ruta o estado, pero conservá el filtro de período entre Resumen e Inversión.
+- Páginas con pestañas (Resultados tiene 2 y Envíos 4, con nombres cortos): como navegación de página (subrayado `olive` en la activa, `aria-current="page"`), no el selector segmentado. Cada pestaña puede tener su propia ruta o estado, pero conservá el filtro de período entre Resumen e Inversión.
 - Carga de datos de `getAnalyticsDashboard` y `getMarketingRoiOverview`: pedí solo lo que cada página necesita (Resultados e Inversión usan ROI; Envíos usa el dashboard de entregabilidad; Derivados usa `marketingLeads`). Si hoy se cargan todos juntos y separarlos es simple, hacelo; si no, dejá la carga compartida y avisame.
 - Textos sin jerga: «Tanda» y «Dry Run» pasan a «Simular tanda» y «Enviar tanda ahora»; «Entregabilidad & IMAP» se explica con palabras (Salud, Casilla de respuestas); cifras en es-AR (1.240, 1,4 %, USD 4.820).
 - Mismas reglas de estilo de las fases anteriores: lima solo de relleno, sin botones negros, vidrio solo en indicadores (tarjetas métricas) y en el panel lateral de Derivados; tablas y formularios sólidos; solo tokens.
@@ -129,7 +129,13 @@ Hoy `AnalyticsView.tsx` junta cinco subpestañas (`roi`, `leads`, `investments`,
 
 **Envíos › Salud**: tarjeta de estado con badge y botón «Pausar envíos» (alterna a «Reanudar envíos»), barra de envíos del día contra el tope, cinco indicadores (Enviados, Entregados, Aperturas con aclaración de que es orientativo, Clics, Rebotes con el límite configurado), «Envíos con error» y «Casilla de respuestas» (IMAP: estado, última revisión, «Revisar casilla ahora» y la lista de lo detectado con badges Respuesta humana / Fuera de oficina / Rebote, enlace a Respuestas). Si IMAP no está configurado, mostrá el aviso con las variables que faltan.
 
-**Envíos › Horarios**: aviso fijo de que todo es hora Argentina (con la hora actual), «Agenda general» (remitente, desde/hasta, días como chips, tope diario, correos por tanda, minutos entre tandas, pausa entre correos, interruptores de texto plano y pie de baja), «Agenda por base o mercado» (tabla con badge de horario general/propio y estado ahora, «Editar», «Nueva base») y «Probar una tanda» al final, con la advertencia de que enviar manda correos reales. «Guardar agenda general» es el único botón primario. Pedí confirmación al salir con cambios sin guardar.
+**Envíos tiene cuatro pestañas: Salud | Horarios | Bases y mercados | Pruebas.** «Agenda por base o mercado» y «Probar una tanda» **no van apiladas debajo del horario general**: son pestañas propias, porque tienen otro propósito.
+- **Horarios** (`envios-horarios.html`): solo la agenda general. Nada debajo del botón «Guardar agenda general».
+- **Bases y mercados** (`envios-bases.html`, `envios-bases-editar.html`): tabla con nombre y, debajo, «N leads · N en secuencia» (es lo que ya muestra hoy), badge de horario general/propio, días, ventana y estado ahora. «Nueva base» es el botón primario de la pestaña y «Editar» abre un modal: nombre, selector «Usar horario general / Horario propio», días, desde/hasta (aviso si pasa la medianoche) e interruptor «Pausar los envíos de esta base». Renombrá la sección «Agenda por base o mercado» a **«Bases y mercados»**.
+- **Pruebas** (`envios-pruebas.html`): renombrá «Probar una tanda» a **«Pruebas»** y separala en tres bloques: «Simular tanda» (botón primario, y **mostrá el resultado en una tabla**: lead, secuencia y paso, asunto, base y si «Se enviaría», «Fuera de horario» o «Base pausada»; hoy solo se ve un conteo de omitidos), «Enviar tanda ahora» (secundario, con aviso de que los correos salen de verdad, el interruptor «Sin espera entre correos» apagado y confirmación antes de enviar) y «Tarea automática del servidor» (cada 30 minutos, con la última ejecución en lugar del desplegable actual).
+- El aviso de hora Argentina se repite en Horarios, Bases y Pruebas.
+
+**Envíos › Horarios (detalle)**: aviso fijo de que todo es hora Argentina (con la hora actual), «Agenda general» (remitente, desde/hasta, días como chips, tope diario, correos por tanda, minutos entre tandas, pausa entre correos, interruptores de texto plano y pie de baja), «Agenda por base o mercado» (tabla con badge de horario general/propio y estado ahora, «Editar», «Nueva base») y «Probar una tanda» al final, con la advertencia de que enviar manda correos reales. «Guardar agenda general» es el único botón primario. Pedí confirmación al salir con cambios sin guardar.
 
 **Datos de ejemplo**: todas las cifras y nombres de las maquetas son inventados; usá los reales. El texto «Costo por venta» (CAC) y «Promedio de cierre» solo se muestran si el dato existe.
 

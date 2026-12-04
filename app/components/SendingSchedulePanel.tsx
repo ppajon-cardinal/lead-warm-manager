@@ -15,6 +15,7 @@ import {
   getArgentinaNowParts,
   isWithinArgentinaSchedule,
 } from "@/lib/schedule";
+import { type Cadence, type Lead } from "@/types/database";
 import { cn } from "@/lib/utils";
 import {
   Badge,
@@ -27,24 +28,47 @@ import {
   DataTableHeaderCell,
   DataTableRow,
   Field,
-  Select,
+  ModalDialog,
+  SegmentedControl,
 } from "@/app/components/ui";
 import {
   AlertTriangle,
   Check,
   Clock,
-  Copy,
   Loader2,
   Plus,
   X,
 } from "lucide-react";
 
+export type SendingPanelMode = "schedule" | "bases" | "tests";
+
 export interface SendingSchedulePanelProps {
+  mode?: SendingPanelMode;
   warmup: WarmupSettingsSummary;
   sources: SourceWithStats[];
+  leads?: Lead[];
+  cadences?: Cadence[];
   onRefresh: () => Promise<void>;
   onSourcesUpdated?: () => void;
   onDirtyChange?: (dirty: boolean) => void;
+}
+
+interface BatchRunItem {
+  status: string;
+  leadEmail: string;
+  baseName: string;
+  stepOrder: number;
+  note?: string;
+}
+
+interface BatchRunOutput {
+  dryRun?: boolean;
+  argTime?: string;
+  runClockShort?: string;
+  message?: string;
+  processed?: number;
+  skippedByScheduleCount?: number;
+  results?: BatchRunItem[];
 }
 
 const DAYS_OF_WEEK = [
@@ -55,6 +79,14 @@ const DAYS_OF_WEEK = [
   { id: 5, short: "Vie" },
   { id: 6, short: "Sáb" },
   { id: 7, short: "Dom" },
+];
+
+const SCHEDULE_MODE_OPTIONS: Array<{
+  value: "global" | "custom";
+  label: string;
+}> = [
+  { value: "global", label: "Usar horario general" },
+  { value: "custom", label: "Horario propio" },
 ];
 
 function toggleDay(days: number[], dayId: number): number[] {
@@ -96,9 +128,76 @@ function formatArgNowHuman(): string {
   }
 }
 
+function formatArgClockShort(date = new Date()): string {
+  try {
+    return date.toLocaleTimeString("es-AR", {
+      timeZone: "America/Argentina/Buenos_Aires",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  } catch {
+    return "";
+  }
+}
+
+function formatLastAutoRun(iso: string | null | undefined): string {
+  if (!iso) return "Todavía sin ejecuciones registradas";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "Todavía sin ejecuciones registradas";
+
+  const argDateFmt = new Intl.DateTimeFormat("es-AR", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const sameArgDay = argDateFmt.format(dt) === argDateFmt.format(new Date());
+
+  const timeStr = dt.toLocaleTimeString("es-AR", {
+    timeZone: "America/Argentina/Buenos_Aires",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+  const dayPrefix = sameArgDay
+    ? `Hoy, ${timeStr}`
+    : `${dt
+        .toLocaleDateString("es-AR", {
+          timeZone: "America/Argentina/Buenos_Aires",
+          day: "numeric",
+          month: "short",
+        })
+        .replace(/\./g, "")}, ${timeStr}`;
+
+  const diffMins = Math.max(0, Math.round((Date.now() - dt.getTime()) / 60000));
+  if (diffMins < 1) return `${dayPrefix} · recién`;
+  if (diffMins < 60) return `${dayPrefix} · hace ${fmtIntAr(diffMins)} min`;
+  const diffHours = Math.round(diffMins / 60);
+  if (diffHours < 24) return `${dayPrefix} · hace ${fmtIntAr(diffHours)} h`;
+  const diffDays = Math.round(diffHours / 24);
+  return `${dayPrefix} · hace ${fmtIntAr(diffDays)} ${
+    diffDays === 1 ? "día" : "días"
+  }`;
+}
+
+function extractSubjectFromNote(note?: string): string {
+  if (!note) return "—";
+  const trimmed = note.trim();
+  if (!trimmed.startsWith("Asunto:")) return trimmed;
+  return trimmed
+    .replace(/^Asunto:\s*/i, "")
+    .replace(/\s*\((?:Texto Plano|HTML)\)\s*$/i, "")
+    .trim();
+}
+
 export function SendingSchedulePanel({
+  mode = "schedule",
   warmup,
   sources,
+  leads = [],
+  cadences = [],
   onRefresh,
   onSourcesUpdated,
   onDirtyChange,
@@ -114,11 +213,9 @@ export function SendingSchedulePanel({
     return () => clearInterval(timer);
   }, []);
 
-  // Estado editable: Agenda general
+  // Estado editable: Agenda general (pestaña Horarios)
   const [senderEmail, setSenderEmail] = useState(warmup.sender_email);
-  const [replyToEmail, setReplyToEmail] = useState(
-    warmup.reply_to_email || ""
-  );
+  const [replyToEmail, setReplyToEmail] = useState(warmup.reply_to_email || "");
   const [globalDays, setGlobalDays] = useState<number[]>(warmup.active_days);
   const [globalStart, setGlobalStart] = useState(warmup.send_window_start);
   const [globalEnd, setGlobalEnd] = useState(warmup.send_window_end);
@@ -134,7 +231,7 @@ export function SendingSchedulePanel({
   );
   const [isSavingGlobal, setIsSavingGlobal] = useState(false);
 
-  // Modal: Editar horario de una base
+  // Modal: Editar base (pestaña Bases y mercados)
   const [editingBase, setEditingBase] = useState<SourceWithStats | null>(null);
   const [baseCustom, setBaseCustom] = useState(false);
   const [baseDays, setBaseDays] = useState<number[]>([1, 2, 3, 4, 5]);
@@ -143,40 +240,34 @@ export function SendingSchedulePanel({
   const [basePaused, setBasePaused] = useState(false);
   const [isSavingBase, setIsSavingBase] = useState(false);
 
-  // Modal: Nueva base
+  // Modal: Nueva base (pestaña Bases y mercados)
   const [isNewBaseOpen, setIsNewBaseOpen] = useState(false);
   const [newBaseName, setNewBaseName] = useState("");
   const [newBaseDesc, setNewBaseDesc] = useState("");
   const [newBaseCost, setNewBaseCost] = useState("0");
-  const [newBaseCustom, setNewBaseCustom] = useState(true);
+  const [newBaseCustom, setNewBaseCustom] = useState(false);
   const [newBaseDays, setNewBaseDays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [newBaseStart, setNewBaseStart] = useState("09:00");
   const [newBaseEnd, setNewBaseEnd] = useState("18:00");
   const [isCreatingBase, setIsCreatingBase] = useState(false);
 
-  // Probar tanda
-  const [isRunningBatch, setIsRunningBatch] = useState(false);
+  // Pruebas (pestaña Pruebas)
+  const [isSimulating, setIsSimulating] = useState(false);
+  const [isSendingReal, setIsSendingReal] = useState(false);
   const [isConfirmRealBatchOpen, setIsConfirmRealBatchOpen] = useState(false);
   const [testSkipDelay, setTestSkipDelay] = useState(false);
-  const [batchOutput, setBatchOutput] = useState<{
-    dryRun?: boolean;
-    argTime?: string;
-    message?: string;
-    processed?: number;
-    skippedByScheduleCount?: number;
-    results?: Array<{
-      status: string;
-      leadEmail: string;
-      baseName: string;
-      note?: string;
-    }>;
-  } | null>(null);
+  const [simOutput, setSimOutput] = useState<BatchRunOutput | null>(null);
+  const [realOutput, setRealOutput] = useState<BatchRunOutput | null>(null);
 
   const [feedback, setFeedback] = useState<{
     type: "ok" | "err";
     text: string;
   } | null>(null);
-  const [copiedCron, setCopiedCron] = useState(false);
+
+  // Limpiar avisos transitorios al cambiar de subpestaña
+  useEffect(() => {
+    setFeedback(null);
+  }, [mode]);
 
   // Sincronizar cuando se refresca warmup desde DB
   useEffect(() => {
@@ -246,6 +337,21 @@ export function SendingSchedulePanel({
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [isGlobalDirty]);
 
+  // Índices rápidos para cruzar emails simulados con leads y secuencias reales en cliente
+  const leadByEmail = useMemo(() => {
+    const map = new Map<string, Lead>();
+    leads.forEach((l) => {
+      if (l.email) map.set(l.email.trim().toLowerCase(), l);
+    });
+    return map;
+  }, [leads]);
+
+  const cadenceById = useMemo(() => {
+    const map = new Map<string, Cadence>();
+    cadences.forEach((c) => map.set(c.id, c));
+    return map;
+  }, [cadences]);
+
   const handleDiscardGlobal = () => {
     setSenderEmail(warmup.sender_email);
     setReplyToEmail(warmup.reply_to_email || "");
@@ -306,10 +412,10 @@ export function SendingSchedulePanel({
     setBaseDays(
       Array.isArray(src.active_days) && src.active_days.length > 0
         ? src.active_days
-        : [1, 2, 3, 4, 5]
+        : warmup.active_days || [1, 2, 3, 4, 5]
     );
-    setBaseStart(src.send_window_start || "09:00");
-    setBaseEnd(src.send_window_end || "18:00");
+    setBaseStart(src.send_window_start || warmup.send_window_start || "09:00");
+    setBaseEnd(src.send_window_end || warmup.send_window_end || "18:00");
     setBasePaused(Boolean(src.is_sending_paused));
   };
 
@@ -331,7 +437,7 @@ export function SendingSchedulePanel({
         setEditingBase(null);
         setFeedback({
           type: "ok",
-          text: `Horario de «${editingBase.name}» actualizado.`,
+          text: `Base «${editingBase.name}» actualizada.`,
         });
         await onRefresh();
         onSourcesUpdated?.();
@@ -366,6 +472,7 @@ export function SendingSchedulePanel({
         setNewBaseName("");
         setNewBaseDesc("");
         setNewBaseCost("0");
+        setNewBaseCustom(false);
         setFeedback({
           type: "ok",
           text: `Base «${res.data?.name || newBaseName}» creada.`,
@@ -383,49 +490,86 @@ export function SendingSchedulePanel({
     }
   };
 
-  const executeBatch = async (dryRun: boolean) => {
-    setIsConfirmRealBatchOpen(false);
-    setIsRunningBatch(true);
-    setBatchOutput(null);
+  const handleSimulateBatch = async () => {
+    setIsSimulating(true);
     setFeedback(null);
     try {
       const res = await triggerOutreachBatchAction({
-        dryRun,
+        dryRun: true,
         force: false,
-        skipDelay: dryRun ? true : testSkipDelay,
+        skipDelay: true,
       });
       if (res.success) {
-        setBatchOutput(res.summary);
-        if (!dryRun) {
-          await onRefresh();
-        }
+        setSimOutput({
+          ...res.summary,
+          runClockShort: formatArgClockShort(),
+        });
       } else {
         setFeedback({
           type: "err",
-          text: res.error || "No se pudo ejecutar la tanda.",
+          text: res.error || "No se pudo simular la tanda.",
         });
       }
     } finally {
-      setIsRunningBatch(false);
+      setIsSimulating(false);
     }
   };
 
-  const cronCmd =
-    'wget -qO- --header="Authorization: Bearer $CRON_SECRET" "http://127.0.0.1:3000/api/cron/process-cadences"';
-
-  const handleCopyCron = async () => {
+  const handleExecuteRealBatch = async () => {
+    setIsConfirmRealBatchOpen(false);
+    setIsSendingReal(true);
+    setRealOutput(null);
+    setFeedback(null);
     try {
-      await navigator.clipboard.writeText(cronCmd);
-      setCopiedCron(true);
-      setTimeout(() => setCopiedCron(false), 2000);
-    } catch {
-      // ignore
+      const res = await triggerOutreachBatchAction({
+        dryRun: false,
+        force: false,
+        skipDelay: testSkipDelay,
+      });
+      if (res.success) {
+        setRealOutput({
+          ...res.summary,
+          runClockShort: formatArgClockShort(),
+        });
+        await onRefresh();
+        onSourcesUpdated?.();
+      } else {
+        setFeedback({
+          type: "err",
+          text: res.error || "No se pudo enviar la tanda.",
+        });
+      }
+    } finally {
+      setIsSendingReal(false);
     }
   };
+
+  const simResults = simOutput?.results || [];
+  const simWouldSendCount = simResults.filter(
+    (r) => r.status === "dry_run_ready"
+  ).length;
+  const simOtherOmittedCount = simResults.filter(
+    (r) => r.status !== "dry_run_ready"
+  ).length;
+  const simTotalOmittedCount =
+    (simOutput?.skippedByScheduleCount ?? 0) + simOtherOmittedCount;
+
+  const displayedEditDays = baseCustom
+    ? baseDays
+    : warmup.active_days || [1, 2, 3, 4, 5];
+  const displayedEditStart = baseCustom
+    ? baseStart
+    : warmup.send_window_start || "09:00";
+  const displayedEditEnd = baseCustom
+    ? baseEnd
+    : warmup.send_window_end || "18:00";
+  const isEditOvernight = displayedEditStart > displayedEditEnd;
+
+  const isNewOvernight = newBaseStart > newBaseEnd;
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Aviso fijo de hora Argentina */}
+      {/* Aviso fijo de hora Argentina en Horarios, Bases y Pruebas */}
       <div className="flex items-center gap-2.5 px-4 py-3 rounded-lg bg-info-bg text-info-fg text-[14px] leading-[20px]">
         <Clock
           className="w-4 h-4 shrink-0"
@@ -433,8 +577,10 @@ export function SendingSchedulePanel({
           aria-hidden="true"
         />
         <span>
-          Todos los horarios son en hora Argentina (UTC-3). Ahora:{" "}
-          {argNowLabel}.
+          {mode === "schedule"
+            ? "Todos los horarios son en hora Argentina (UTC-3)."
+            : "Los horarios son en hora Argentina (UTC-3)."}{" "}
+          Ahora: {argNowLabel}.
         </span>
       </div>
 
@@ -475,701 +621,923 @@ export function SendingSchedulePanel({
         </div>
       )}
 
-      {/* Agenda general */}
-      <Card
-        as="section"
-        aria-label="Agenda general"
-        className="p-6 flex flex-col gap-6"
-      >
-        <header className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="font-display text-[20px] leading-[28px] font-semibold text-ink">
-              Agenda general
-            </h2>
-            <p className="text-[14px] leading-[20px] text-ink-muted">
-              Vale para todas las bases que usan el horario general y para los
-              contactos sin base.
-            </p>
-          </div>
-          {isGlobalDirty && (
-            <span className="text-[13px] leading-[18px] text-ink-muted">
-              Cambios sin guardar
-            </span>
-          )}
-        </header>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-            <span>Remitente (From)</span>
-            <Field
-              type="text"
-              value={senderEmail}
-              onChange={(e) => setSenderEmail(e.target.value)}
-              placeholder="Verónica Bravo <vbravo@tudominio.com>"
-              className="font-normal"
-            />
-            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
-              Acepta solo el correo o «Nombre &lt;correo@dominio.com&gt;». El
-              dominio debe estar verificado en Resend.
-            </span>
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-            <span>Responder a (Reply-To)</span>
-            <Field
-              type="text"
-              value={replyToEmail}
-              onChange={(e) => setReplyToEmail(e.target.value)}
-              placeholder="Dejalo vacío para responder al mismo remitente"
-              className="font-normal"
-            />
-            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
-              Casilla que recibe las respuestas de los leads. Si lo dejás vacío,
-              responden directo al remitente (From).
-            </span>
-          </label>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-            <span>Desde (hora Argentina)</span>
-            <Field
-              type="time"
-              value={globalStart}
-              onChange={(e) => setGlobalStart(e.target.value)}
-              className="font-normal tabular-nums"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-            <span>Hasta (hora Argentina)</span>
-            <Field
-              type="time"
-              value={globalEnd}
-              onChange={(e) => setGlobalEnd(e.target.value)}
-              className="font-normal tabular-nums"
-            />
-            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
-              Admite horarios nocturnos, por ejemplo 22:00 a 05:00.
-            </span>
-          </label>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] leading-[18px] font-semibold text-ink">
-            Días de envío
-          </span>
-          <div
-            role="group"
-            aria-label="Días de envío"
-            className="flex flex-wrap gap-1.5"
-          >
-            {DAYS_OF_WEEK.map((d) => {
-              const active = globalDays.includes(d.id);
-              return (
-                <button
-                  key={d.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setGlobalDays(toggleDay(globalDays, d.id))}
-                  className={cn("day-chip", active && "day-chip-active")}
-                >
-                  {d.short}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <hr className="border-0 border-t border-border" />
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5 items-start">
-          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-            <span>Tope diario</span>
-            <Field
-              type="number"
-              min={1}
-              max={30}
-              value={dailyLimit}
-              onChange={(e) => setDailyLimit(Number(e.target.value))}
-              className="font-normal tabular-nums"
-            />
-            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
-              De 1 a 30 correos por día
-            </span>
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-            <span>Correos por tanda</span>
-            <Field
-              type="number"
-              min={1}
-              max={15}
-              value={batchSize}
-              onChange={(e) => setBatchSize(Number(e.target.value))}
-              className="font-normal tabular-nums"
-            />
-          </label>
-
-          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-            <span>Minutos entre tandas</span>
-            <Field
-              type="number"
-              min={5}
-              max={480}
-              value={minInterval}
-              onChange={(e) => setMinInterval(Number(e.target.value))}
-              className="font-normal tabular-nums"
-            />
-          </label>
-
-          <div className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-            <span>Pausa entre correos (seg.)</span>
-            <div className="flex items-center gap-2">
-              <Field
-                type="number"
-                aria-label="Pausa mínima en segundos"
-                min={10}
-                max={300}
-                value={minDelay}
-                onChange={(e) => setMinDelay(Number(e.target.value))}
-                className="font-normal tabular-nums"
-              />
-              <span className="font-normal text-ink-muted">a</span>
-              <Field
-                type="number"
-                aria-label="Pausa máxima en segundos"
-                min={15}
-                max={600}
-                value={maxDelay}
-                onChange={(e) => setMaxDelay(Number(e.target.value))}
-                className="font-normal tabular-nums"
-              />
-            </div>
-            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
-              Evita que parezca un envío masivo
-            </span>
-          </div>
-
-          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-            <span>Límite de rebote (%)</span>
-            <Field
-              type="number"
-              step="0.5"
-              min={0.5}
-              max={10}
-              value={maxBounce}
-              onChange={(e) => setMaxBounce(Number(e.target.value))}
-              className="font-normal tabular-nums"
-            />
-            <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
-              Pausa automática si se supera
-            </span>
-          </label>
-        </div>
-
-        <hr className="border-0 border-t border-border" />
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div className="flex gap-3 items-start">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={sendPlainText}
-              aria-labelledby="sw-plain-title"
-              onClick={() => setSendPlainText((prev) => !prev)}
-              className={cn(
-                "toggle-switch mt-0.5",
-                sendPlainText && "toggle-switch-on"
-              )}
-            >
-              <span className="toggle-switch-thumb" />
-            </button>
+      {/* ================================================================
+          PESTAÑA 2: HORARIOS (solo Agenda general)
+         ================================================================ */}
+      {mode === "schedule" && (
+        <Card
+          as="section"
+          aria-label="Agenda general"
+          className="p-6 flex flex-col gap-6"
+        >
+          <header className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <div
-                id="sw-plain-title"
-                className="text-[14px] leading-[20px] font-semibold text-ink"
-              >
-                Texto plano, 1 a 1
-              </div>
-              <div className="text-[12px] leading-[16px] text-ink-muted">
-                Sin diseño: llega más a la bandeja principal.
-              </div>
+              <h2 className="font-display text-[20px] leading-[28px] font-semibold text-ink">
+                Agenda general
+              </h2>
+              <p className="text-[14px] leading-[20px] text-ink-muted">
+                Vale para todas las bases que usan el horario general y para los
+                contactos sin base.
+              </p>
             </div>
-          </div>
-
-          <div className="flex gap-3 items-start">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={includeUnsubscribe}
-              aria-labelledby="sw-unsub-title"
-              onClick={() => setIncludeUnsubscribe((prev) => !prev)}
-              className={cn(
-                "toggle-switch mt-0.5",
-                includeUnsubscribe && "toggle-switch-on"
-              )}
-            >
-              <span className="toggle-switch-thumb" />
-            </button>
-            <div>
-              <div
-                id="sw-unsub-title"
-                className="text-[14px] leading-[20px] font-semibold text-ink"
-              >
-                Pie para darse de baja
-              </div>
-              <div className="text-[12px] leading-[16px] text-ink-muted">
-                Agrega el enlace de baja a cada correo.
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button
-            variant="secondary"
-            size="lg"
-            disabled={!isGlobalDirty || isSavingGlobal}
-            onClick={handleDiscardGlobal}
-          >
-            Descartar cambios
-          </Button>
-          <Button
-            variant="primary"
-            size="lg"
-            disabled={isSavingGlobal}
-            onClick={handleSaveGlobal}
-          >
-            {isSavingGlobal && (
-              <Loader2
-                className="w-4 h-4 shrink-0 animate-spin"
-                strokeWidth={1.9}
-                aria-hidden="true"
-              />
+            {isGlobalDirty && (
+              <span className="text-[13px] leading-[18px] text-ink-muted">
+                Cambios sin guardar
+              </span>
             )}
-            {isSavingGlobal ? "Guardando…" : "Guardar agenda general"}
-          </Button>
-        </div>
-      </Card>
+          </header>
 
-      {/* Agenda por base o mercado */}
-      <Card as="section" className="p-0 overflow-hidden">
-        <header className="flex flex-wrap gap-3 justify-between items-center px-6 pt-5 pb-4">
-          <div className="flex-1 min-w-[240px]">
-            <h2 className="font-display text-[20px] leading-[28px] font-semibold text-ink">
-              Agenda por base o mercado
-            </h2>
-            <p className="text-[14px] leading-[20px] text-ink-muted">
-              Si un mercado necesita otro horario, definilo acá. El resto usa la
-              agenda general.
-            </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>Remitente (From)</span>
+              <Field
+                type="text"
+                value={senderEmail}
+                onChange={(e) => setSenderEmail(e.target.value)}
+                placeholder="Verónica Bravo <vbravo@tudominio.com>"
+                className="font-normal"
+              />
+              <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+                Acepta solo el correo o «Nombre &lt;correo@dominio.com&gt;». El
+                dominio debe estar verificado en Resend.
+              </span>
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>Responder a (Reply-To)</span>
+              <Field
+                type="text"
+                value={replyToEmail}
+                onChange={(e) => setReplyToEmail(e.target.value)}
+                placeholder="Dejalo vacío para responder al mismo remitente"
+                className="font-normal"
+              />
+              <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+                Casilla que recibe las respuestas de los leads. Si lo dejás
+                vacío, responden directo al remitente (From).
+              </span>
+            </label>
           </div>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setIsNewBaseOpen(true)}
-          >
-            <Plus
-              className="w-4 h-4 shrink-0"
-              strokeWidth={1.9}
-              aria-hidden="true"
-            />
-            Nueva base
-          </Button>
-        </header>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>Desde (hora Argentina)</span>
+              <Field
+                type="time"
+                value={globalStart}
+                onChange={(e) => setGlobalStart(e.target.value)}
+                className="font-normal tabular-nums"
+              />
+            </label>
 
-        <DataTable className="min-w-[820px]">
-          <DataTableHead>
-            <tr>
-              <DataTableHeaderCell>Base</DataTableHeaderCell>
-              <DataTableHeaderCell>Horario</DataTableHeaderCell>
-              <DataTableHeaderCell>Días</DataTableHeaderCell>
-              <DataTableHeaderCell>Ventana (ART)</DataTableHeaderCell>
-              <DataTableHeaderCell>Estado ahora</DataTableHeaderCell>
-              <DataTableHeaderCell align="right">
-                <span className="sr-only">Acciones</span>
-              </DataTableHeaderCell>
-            </tr>
-          </DataTableHead>
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>Hasta (hora Argentina)</span>
+              <Field
+                type="time"
+                value={globalEnd}
+                onChange={(e) => setGlobalEnd(e.target.value)}
+                className="font-normal tabular-nums"
+              />
+              <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+                Admite horarios nocturnos, por ejemplo 22:00 a 05:00.
+              </span>
+            </label>
+          </div>
 
-          <DataTableBody>
-            {sources.length === 0 ? (
-              <DataTableRow>
-                <DataTableCell
-                  colSpan={6}
-                  className="py-10 text-center text-[13px] leading-[18px] text-ink-muted"
-                >
-                  Todavía no creaste bases o mercados personalizados.
-                </DataTableCell>
-              </DataTableRow>
-            ) : (
-              sources.map((src) => {
-                const isCustom = Boolean(src.use_custom_schedule);
-                const effDays =
-                  isCustom &&
-                  Array.isArray(src.active_days) &&
-                  src.active_days.length > 0
-                    ? src.active_days
-                    : globalDays;
-                const effStart = isCustom
-                  ? src.send_window_start || "09:00"
-                  : globalStart;
-                const effEnd = isCustom
-                  ? src.send_window_end || "18:00"
-                  : globalEnd;
-
-                const windowCheck = isWithinArgentinaSchedule({
-                  active_days: effDays,
-                  send_window_start: effStart,
-                  send_window_end: effEnd,
-                });
-
-                const isPaused =
-                  Boolean(src.is_sending_paused) || warmup.is_paused;
-
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] leading-[18px] font-semibold text-ink">
+              Días de envío
+            </span>
+            <div
+              role="group"
+              aria-label="Días de envío"
+              className="flex flex-wrap gap-1.5"
+            >
+              {DAYS_OF_WEEK.map((d) => {
+                const active = globalDays.includes(d.id);
                 return (
-                  <DataTableRow key={src.id} className="whitespace-nowrap">
-                    <DataTableCell>
-                      <div className="font-bold text-ink">{src.name}</div>
-                      <div className="text-[12px] leading-[16px] text-ink-muted tabular-nums">
-                        {fmtIntAr(src.totalLeads)}{" "}
-                        {src.totalLeads === 1 ? "lead" : "leads"} ·{" "}
-                        {fmtIntAr(src.inSequenceLeads)} en secuencia
-                      </div>
-                    </DataTableCell>
-
-                    <DataTableCell>
-                      {isCustom ? (
-                        <Badge tone="info">Horario propio</Badge>
-                      ) : (
-                        <Badge tone="neutral">Horario general</Badge>
-                      )}
-                    </DataTableCell>
-
-                    <DataTableCell className="text-ink-muted">
-                      {formatDaysLabel(effDays)}
-                    </DataTableCell>
-
-                    <DataTableCell className="tabular-nums">
-                      {effStart} a {effEnd}
-                    </DataTableCell>
-
-                    <DataTableCell>
-                      {isPaused ? (
-                        <Badge tone="warning">Pausada</Badge>
-                      ) : windowCheck.allowed ? (
-                        <Badge tone="success">Enviando</Badge>
-                      ) : (
-                        <Badge tone="neutral">Fuera de horario</Badge>
-                      )}
-                    </DataTableCell>
-
-                    <DataTableCell align="right">
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => handleOpenEditBase(src)}
-                      >
-                        Editar
-                      </Button>
-                    </DataTableCell>
-                  </DataTableRow>
+                  <button
+                    key={d.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setGlobalDays(toggleDay(globalDays, d.id))}
+                    className={cn("day-chip", active && "day-chip-active")}
+                  >
+                    {d.short}
+                  </button>
                 );
-              })
-            )}
-          </DataTableBody>
-        </DataTable>
-      </Card>
-
-      {/* Probar una tanda */}
-      <Card
-        as="section"
-        aria-label="Probar una tanda"
-        className="px-6 py-5 flex flex-col gap-4"
-      >
-        <div className="flex flex-wrap gap-4 items-center justify-between">
-          <div className="max-w-[620px]">
-            <h2 className="font-display text-[16px] leading-[22px] font-semibold text-ink">
-              Probar una tanda
-            </h2>
-            <p className="text-[13px] leading-[18px] text-ink-muted">
-              «Simular» muestra qué se enviaría sin mandar nada. «Enviar ahora»
-              manda correos reales respetando la ventana horaria y el tope.
-            </p>
+              })}
+            </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <hr className="border-0 border-t border-border" />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5 items-start">
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>Tope diario</span>
+              <Field
+                type="number"
+                min={1}
+                max={30}
+                value={dailyLimit}
+                onChange={(e) => setDailyLimit(Number(e.target.value))}
+                className="font-normal tabular-nums"
+              />
+              <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+                De 1 a 30 correos por día
+              </span>
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>Correos por tanda</span>
+              <Field
+                type="number"
+                min={1}
+                max={15}
+                value={batchSize}
+                onChange={(e) => setBatchSize(Number(e.target.value))}
+                className="font-normal tabular-nums"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>Minutos entre tandas</span>
+              <Field
+                type="number"
+                min={5}
+                max={480}
+                value={minInterval}
+                onChange={(e) => setMinInterval(Number(e.target.value))}
+                className="font-normal tabular-nums"
+              />
+            </label>
+
+            <div className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>Pausa entre correos (seg.)</span>
+              <div className="flex items-center gap-2">
+                <Field
+                  type="number"
+                  aria-label="Pausa mínima en segundos"
+                  min={10}
+                  max={300}
+                  value={minDelay}
+                  onChange={(e) => setMinDelay(Number(e.target.value))}
+                  className="font-normal tabular-nums"
+                />
+                <span className="font-normal text-ink-muted">a</span>
+                <Field
+                  type="number"
+                  aria-label="Pausa máxima en segundos"
+                  min={15}
+                  max={600}
+                  value={maxDelay}
+                  onChange={(e) => setMaxDelay(Number(e.target.value))}
+                  className="font-normal tabular-nums"
+                />
+              </div>
+              <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+                Evita que parezca un envío masivo
+              </span>
+            </div>
+
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>Límite de rebote (%)</span>
+              <Field
+                type="number"
+                step="0.5"
+                min={0.5}
+                max={10}
+                value={maxBounce}
+                onChange={(e) => setMaxBounce(Number(e.target.value))}
+                className="font-normal tabular-nums"
+              />
+              <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+                Pausa automática si se supera
+              </span>
+            </label>
+          </div>
+
+          <hr className="border-0 border-t border-border" />
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <div className="flex gap-3 items-start">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sendPlainText}
+                aria-labelledby="sw-plain-title"
+                onClick={() => setSendPlainText((prev) => !prev)}
+                className={cn(
+                  "toggle-switch mt-0.5",
+                  sendPlainText && "toggle-switch-on"
+                )}
+              >
+                <span className="toggle-switch-thumb" />
+              </button>
+              <div>
+                <div
+                  id="sw-plain-title"
+                  className="text-[14px] leading-[20px] font-semibold text-ink"
+                >
+                  Texto plano, 1 a 1
+                </div>
+                <div className="text-[12px] leading-[16px] text-ink-muted">
+                  Sin diseño: llega más a la bandeja principal.
+                </div>
+              </div>
+            </div>
+
+            <div className="flex gap-3 items-start">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={includeUnsubscribe}
+                aria-labelledby="sw-unsub-title"
+                onClick={() => setIncludeUnsubscribe((prev) => !prev)}
+                className={cn(
+                  "toggle-switch mt-0.5",
+                  includeUnsubscribe && "toggle-switch-on"
+                )}
+              >
+                <span className="toggle-switch-thumb" />
+              </button>
+              <div>
+                <div
+                  id="sw-unsub-title"
+                  className="text-[14px] leading-[20px] font-semibold text-ink"
+                >
+                  Pie para darse de baja
+                </div>
+                <div className="text-[12px] leading-[16px] text-ink-muted">
+                  Agrega el enlace de baja a cada correo.
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2">
             <Button
               variant="secondary"
-              disabled={isRunningBatch}
-              onClick={() => executeBatch(true)}
+              size="lg"
+              disabled={!isGlobalDirty || isSavingGlobal}
+              onClick={handleDiscardGlobal}
             >
-              {isRunningBatch && (
+              Descartar cambios
+            </Button>
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={isSavingGlobal}
+              onClick={handleSaveGlobal}
+            >
+              {isSavingGlobal && (
                 <Loader2
                   className="w-4 h-4 shrink-0 animate-spin"
                   strokeWidth={1.9}
                   aria-hidden="true"
                 />
               )}
-              Simular tanda
-            </Button>
-
-            <Button
-              variant="secondary"
-              disabled={isRunningBatch}
-              onClick={() => setIsConfirmRealBatchOpen(true)}
-            >
-              Enviar tanda ahora
+              {isSavingGlobal ? "Guardando…" : "Guardar agenda general"}
             </Button>
           </div>
-        </div>
+        </Card>
+      )}
 
-        {batchOutput && (
-          <div className="p-4 rounded-md bg-surface-muted border border-border flex flex-col gap-2 text-[13px] leading-[18px]">
-            <div className="flex items-center justify-between gap-2">
-              <strong className="font-semibold text-ink">
-                Resultado de{" "}
-                {batchOutput.dryRun ? "la simulación" : "la tanda enviada"}
-                {batchOutput.argTime ? ` (${batchOutput.argTime})` : ""}
-              </strong>
-              <button
-                type="button"
-                aria-label="Cerrar resultado"
-                onClick={() => setBatchOutput(null)}
-                className="w-7 h-7 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface cursor-pointer"
-              >
-                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
-              </button>
+      {/* ================================================================
+          PESTAÑA 3: BASES Y MERCADOS
+         ================================================================ */}
+      {mode === "bases" && (
+        <Card as="section" className="p-0 overflow-hidden">
+          <header className="flex flex-wrap gap-3 justify-between items-center px-6 pt-5 pb-4">
+            <div className="flex-1 min-w-[260px]">
+              <h2 className="font-display text-[20px] leading-[28px] font-semibold text-ink">
+                Bases y mercados
+              </h2>
+              <p className="text-[14px] leading-[20px] text-ink-muted">
+                Una base es un grupo de leads con el mismo origen o mercado. Si
+                necesita otro horario, definilo acá; el resto usa el horario
+                general.
+              </p>
             </div>
 
-            {batchOutput.message && (
-              <p className="text-ink-muted">{batchOutput.message}</p>
-            )}
+            <div className="whitespace-nowrap">
+              <Button
+                variant="primary"
+                onClick={() => setIsNewBaseOpen(true)}
+              >
+                <Plus
+                  className="w-4 h-4 shrink-0"
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                />
+                Nueva base
+              </Button>
+            </div>
+          </header>
 
-            <p className="text-ink-muted tabular-nums">
-              Procesados:{" "}
-              <strong className="text-ink font-semibold">
-                {fmtIntAr(batchOutput.processed ?? 0)}
-              </strong>{" "}
-              · Omitidos por horario o pausa:{" "}
-              <strong className="text-ink font-semibold">
-                {fmtIntAr(batchOutput.skippedByScheduleCount ?? 0)}
-              </strong>
-            </p>
+          <DataTable className="min-w-[860px]">
+            <DataTableHead>
+              <tr>
+                <DataTableHeaderCell>Base</DataTableHeaderCell>
+                <DataTableHeaderCell>Horario</DataTableHeaderCell>
+                <DataTableHeaderCell>Días</DataTableHeaderCell>
+                <DataTableHeaderCell>Ventana (ART)</DataTableHeaderCell>
+                <DataTableHeaderCell>Estado ahora</DataTableHeaderCell>
+                <DataTableHeaderCell align="right">
+                  <span className="sr-only">Acciones</span>
+                </DataTableHeaderCell>
+              </tr>
+            </DataTableHead>
 
-            {Array.isArray(batchOutput.results) &&
-              batchOutput.results.length > 0 && (
-                <ul className="list-none m-0 pt-2 border-t border-border max-h-40 overflow-y-auto flex flex-col gap-1 text-[12px] leading-[16px]">
-                  {batchOutput.results.map((r, idx) => (
-                    <li key={idx} className="flex flex-wrap gap-2">
-                      <Badge tone="neutral">{r.status}</Badge>
-                      <span className="font-semibold text-ink">
-                        {r.leadEmail}
-                      </span>
-                      <span className="text-ink-muted">({r.baseName})</span>
-                      {r.note && (
-                        <span className="text-ink-muted">— {r.note}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-          </div>
-        )}
-
-        <details className="pt-2 border-t border-border text-[12px] leading-[16px] text-ink-muted">
-          <summary className="cursor-pointer font-semibold text-ink-muted hover:text-ink select-none">
-            Tarea programada del servidor (cada 30 minutos)
-          </summary>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 p-3 rounded-md bg-surface-muted border border-border">
-            <code className="text-ink break-all">{cronCmd}</code>
-            <Button variant="secondary" size="sm" onClick={handleCopyCron}>
-              {copiedCron ? (
-                <>
-                  <Check
-                    className="w-3.5 h-3.5 shrink-0"
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                  Copiado
-                </>
+            <DataTableBody>
+              {sources.length === 0 ? (
+                <DataTableRow>
+                  <DataTableCell
+                    colSpan={6}
+                    className="py-10 text-center text-[13px] leading-[18px] text-ink-muted"
+                  >
+                    Todavía no creaste bases o mercados personalizados.
+                  </DataTableCell>
+                </DataTableRow>
               ) : (
-                <>
-                  <Copy
-                    className="w-3.5 h-3.5 shrink-0"
+                sources.map((src) => {
+                  const isCustom = Boolean(src.use_custom_schedule);
+                  const effDays =
+                    isCustom &&
+                    Array.isArray(src.active_days) &&
+                    src.active_days.length > 0
+                      ? src.active_days
+                      : warmup.active_days || [1, 2, 3, 4, 5];
+                  const effStart = isCustom
+                    ? src.send_window_start || "09:00"
+                    : warmup.send_window_start || "09:00";
+                  const effEnd = isCustom
+                    ? src.send_window_end || "18:00"
+                    : warmup.send_window_end || "18:00";
+
+                  const windowCheck = isWithinArgentinaSchedule({
+                    active_days: effDays,
+                    send_window_start: effStart,
+                    send_window_end: effEnd,
+                  });
+
+                  const isPaused =
+                    Boolean(src.is_sending_paused) || warmup.is_paused;
+
+                  return (
+                    <DataTableRow key={src.id} className="whitespace-nowrap">
+                      <DataTableCell>
+                        <div className="font-bold text-ink">{src.name}</div>
+                        <div className="text-[12px] leading-[16px] text-ink-muted tabular-nums">
+                          {fmtIntAr(src.totalLeads)}{" "}
+                          {src.totalLeads === 1 ? "lead" : "leads"} ·{" "}
+                          {fmtIntAr(src.inSequenceLeads)} en secuencia
+                        </div>
+                      </DataTableCell>
+
+                      <DataTableCell>
+                        {isCustom ? (
+                          <Badge tone="info">Horario propio</Badge>
+                        ) : (
+                          <Badge tone="neutral">Horario general</Badge>
+                        )}
+                      </DataTableCell>
+
+                      <DataTableCell className="text-ink-muted">
+                        {formatDaysLabel(effDays)}
+                      </DataTableCell>
+
+                      <DataTableCell className="tabular-nums">
+                        {effStart} a {effEnd}
+                      </DataTableCell>
+
+                      <DataTableCell>
+                        {isPaused ? (
+                          <Badge tone="warning">Pausada</Badge>
+                        ) : windowCheck.allowed ? (
+                          <Badge tone="success">Enviando</Badge>
+                        ) : (
+                          <Badge tone="neutral">Fuera de horario</Badge>
+                        )}
+                      </DataTableCell>
+
+                      <DataTableCell align="right">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleOpenEditBase(src)}
+                        >
+                          Editar
+                        </Button>
+                      </DataTableCell>
+                    </DataTableRow>
+                  );
+                })
+              )}
+            </DataTableBody>
+          </DataTable>
+        </Card>
+      )}
+
+      {/* ================================================================
+          PESTAÑA 4: PRUEBAS (tres bloques separados)
+         ================================================================ */}
+      {mode === "tests" && (
+        <div className="flex flex-col gap-6">
+          {/* Bloque 1: Simular tanda */}
+          <Card as="section" className="p-0 overflow-hidden">
+            <header className="px-6 pt-5 pb-4">
+              <h2 className="font-display text-[20px] leading-[28px] font-semibold text-ink">
+                Simular tanda
+              </h2>
+              <p className="text-[14px] leading-[20px] text-ink-muted mt-0.5">
+                Muestra qué se enviaría ahora, sin mandar nada. Es la forma
+                segura de revisar horarios y límites.
+              </p>
+            </header>
+
+            <div className="px-6 pb-5 flex flex-col gap-3">
+              <div className="flex flex-wrap gap-3 items-center">
+                <Button
+                  variant="primary"
+                  disabled={isSimulating || isSendingReal}
+                  onClick={handleSimulateBatch}
+                >
+                  {isSimulating && (
+                    <Loader2
+                      className="w-4 h-4 shrink-0 animate-spin"
+                      strokeWidth={1.9}
+                      aria-hidden="true"
+                    />
+                  )}
+                  {isSimulating ? "Simulando…" : "Simular tanda"}
+                </Button>
+
+                {simOutput && (
+                  <span className="text-[13px] leading-[18px] text-ink-muted">
+                    Resultado
+                    {simOutput.runClockShort
+                      ? ` de las ${simOutput.runClockShort}`
+                      : ""}
+                    :{" "}
+                    <strong className="tabular-nums font-semibold text-ink">
+                      {fmtIntAr(simWouldSendCount)}
+                    </strong>{" "}
+                    {simWouldSendCount === 1 ? "se enviaría" : "se enviarían"} ·{" "}
+                    <strong className="tabular-nums font-semibold text-ink">
+                      {fmtIntAr(simTotalOmittedCount)}
+                    </strong>{" "}
+                    {simTotalOmittedCount === 1 ? "omitido" : "omitidos"}
+                  </span>
+                )}
+              </div>
+
+              {simOutput?.message && (
+                <p className="text-[13px] leading-[18px] text-ink-muted">
+                  {simOutput.message}
+                </p>
+              )}
+            </div>
+
+            {simOutput && (
+              <DataTable className="min-w-[860px]">
+                <DataTableHead>
+                  <tr>
+                    <DataTableHeaderCell>Lead y agencia</DataTableHeaderCell>
+                    <DataTableHeaderCell>Secuencia y paso</DataTableHeaderCell>
+                    <DataTableHeaderCell>Asunto</DataTableHeaderCell>
+                    <DataTableHeaderCell>Base</DataTableHeaderCell>
+                    <DataTableHeaderCell>Resultado</DataTableHeaderCell>
+                  </tr>
+                </DataTableHead>
+                <DataTableBody>
+                  {simResults.length === 0 ? (
+                    <DataTableRow>
+                      <DataTableCell
+                        colSpan={5}
+                        className="py-8 text-center text-[13px] leading-[18px] text-ink-muted"
+                      >
+                        {(simOutput.skippedByScheduleCount ?? 0) > 0
+                          ? `No hay correos para enviar ahora (${fmtIntAr(
+                              simOutput.skippedByScheduleCount ?? 0
+                            )} ${
+                              simOutput.skippedByScheduleCount === 1
+                                ? "contacto omitido"
+                                : "contactos omitidos"
+                            } por fuera de horario o base pausada).`
+                          : simOutput.message ||
+                            "No hay pasos listos para enviar en este momento."}
+                      </DataTableCell>
+                    </DataTableRow>
+                  ) : (
+                    simResults.map((r, idx) => {
+                      const matchedLead = leadByEmail.get(
+                        r.leadEmail.trim().toLowerCase()
+                      );
+                      const fullName = matchedLead
+                        ? [matchedLead.first_name, matchedLead.last_name]
+                            .filter(Boolean)
+                            .join(" ")
+                            .trim()
+                        : "";
+                      const companyLine = matchedLead
+                        ? [
+                            matchedLead.company?.name,
+                            matchedLead.company?.country,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")
+                        : "";
+                      const matchedCadence = matchedLead?.enrollment?.cadence_id
+                        ? cadenceById.get(matchedLead.enrollment.cadence_id)
+                        : undefined;
+                      const stepLabel = matchedCadence
+                        ? `${matchedCadence.name} · paso ${fmtIntAr(
+                            r.stepOrder
+                          )}`
+                        : `Paso ${fmtIntAr(r.stepOrder)}`;
+
+                      return (
+                        <DataTableRow key={`${r.leadEmail}-${idx}`}>
+                          <DataTableCell className="whitespace-nowrap">
+                            <div className="font-bold text-ink">
+                              {fullName || r.leadEmail}
+                            </div>
+                            {(companyLine || fullName) && (
+                              <div className="text-[13px] leading-[18px] text-ink-muted">
+                                {companyLine || r.leadEmail}
+                              </div>
+                            )}
+                          </DataTableCell>
+
+                          <DataTableCell className="whitespace-nowrap">
+                            {stepLabel}
+                          </DataTableCell>
+
+                          <DataTableCell className="max-w-[340px] truncate">
+                            {extractSubjectFromNote(r.note)}
+                          </DataTableCell>
+
+                          <DataTableCell className="whitespace-nowrap text-ink-muted">
+                            {r.baseName}
+                          </DataTableCell>
+
+                          <DataTableCell className="whitespace-nowrap">
+                            {r.status === "dry_run_ready" ? (
+                              <Badge tone="success">Se enviaría</Badge>
+                            ) : r.status === "skipped_protected" ? (
+                              <Badge tone="warning">Protegido / baja</Badge>
+                            ) : r.status === "awaiting_manual_step" ? (
+                              <Badge tone="info">Paso manual</Badge>
+                            ) : (
+                              <Badge tone="neutral">{r.status}</Badge>
+                            )}
+                          </DataTableCell>
+                        </DataTableRow>
+                      );
+                    })
+                  )}
+                </DataTableBody>
+              </DataTable>
+            )}
+          </Card>
+
+          {/* Bloque 2: Enviar tanda ahora */}
+          <Card
+            as="section"
+            aria-label="Enviar tanda ahora"
+            className="px-6 py-5 flex flex-col gap-4"
+          >
+            <div>
+              <h2 className="font-display text-[20px] leading-[28px] font-semibold text-ink">
+                Enviar tanda ahora
+              </h2>
+              <p className="text-[14px] leading-[20px] text-ink-muted mt-0.5">
+                Manda correos reales ahora mismo, respetando la ventana horaria
+                y el tope diario.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5 px-4 py-3 rounded-lg bg-warning-bg text-warning-fg text-[14px] leading-[20px]">
+              <AlertTriangle
+                className="w-4 h-4 shrink-0"
+                strokeWidth={1.9}
+                aria-hidden="true"
+              />
+              <span>
+                Los correos salen de verdad y no se pueden deshacer. Simulá
+                primero.
+              </span>
+            </div>
+
+            <div className="flex gap-3 items-start">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={testSkipDelay}
+                aria-labelledby="sw-skip-delay-title"
+                onClick={() => setTestSkipDelay((prev) => !prev)}
+                className={cn(
+                  "toggle-switch mt-0.5",
+                  testSkipDelay && "toggle-switch-on"
+                )}
+              >
+                <span className="toggle-switch-thumb" />
+              </button>
+              <div>
+                <div
+                  id="sw-skip-delay-title"
+                  className="text-[14px] leading-[20px] font-semibold text-ink"
+                >
+                  Sin espera entre correos (prueba rápida)
+                </div>
+                <div className="text-[12px] leading-[16px] text-ink-muted">
+                  Los manda todos juntos, sin la pausa de{" "}
+                  {fmtIntAr(warmup.min_delay_seconds)} a{" "}
+                  {fmtIntAr(warmup.max_delay_seconds)} segundos. Usalo solo para
+                  probar.
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="secondary"
+                size="lg"
+                disabled={isSendingReal || isSimulating}
+                onClick={() => setIsConfirmRealBatchOpen(true)}
+              >
+                {isSendingReal && (
+                  <Loader2
+                    className="w-4 h-4 shrink-0 animate-spin"
                     strokeWidth={1.9}
                     aria-hidden="true"
                   />
-                  Copiar comando
-                </>
-              )}
-            </Button>
-          </div>
-        </details>
-      </Card>
-
-      {/* Modal: Confirmar envío de tanda real */}
-      {isConfirmRealBatchOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="confirm-real-batch-title"
-          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
-        >
-          <Card
-            as="div"
-            className="w-full max-w-md rounded-xl shadow-lg p-6 flex flex-col gap-4"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <h3
-                id="confirm-real-batch-title"
-                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
-              >
-                Enviar tanda ahora
-              </h3>
-              <button
-                type="button"
-                aria-label="Cerrar ventana"
-                onClick={() => setIsConfirmRealBatchOpen(false)}
-                className="w-8 h-8 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-              >
-                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
-              </button>
+                )}
+                {isSendingReal ? "Enviando tanda…" : "Enviar tanda ahora"}
+              </Button>
             </div>
 
-            <p className="text-[14px] leading-[20px] text-ink-muted">
-              Se van a enviar correos reales a los contactos cuyo paso esté
-              listo, respetando la ventana horaria y el tope diario.
-            </p>
+            {realOutput && (
+              <div className="p-4 rounded-md bg-surface-muted border border-border flex flex-col gap-1.5 text-[13px] leading-[18px]">
+                <div className="flex items-center justify-between gap-2">
+                  <strong className="font-semibold text-ink">
+                    Resultado de la tanda enviada
+                    {realOutput.runClockShort
+                      ? ` (${realOutput.runClockShort})`
+                      : ""}
+                  </strong>
+                  <button
+                    type="button"
+                    aria-label="Cerrar resultado"
+                    onClick={() => setRealOutput(null)}
+                    className="w-7 h-7 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface cursor-pointer"
+                  >
+                    <X
+                      className="w-4 h-4"
+                      strokeWidth={1.9}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+                {realOutput.message && (
+                  <p className="text-ink-muted">{realOutput.message}</p>
+                )}
+                <p className="text-ink-muted tabular-nums">
+                  Procesados:{" "}
+                  <strong className="text-ink font-semibold">
+                    {fmtIntAr(realOutput.processed ?? 0)}
+                  </strong>{" "}
+                  · Omitidos por horario o pausa:{" "}
+                  <strong className="text-ink font-semibold">
+                    {fmtIntAr(realOutput.skippedByScheduleCount ?? 0)}
+                  </strong>
+                </p>
+              </div>
+            )}
+          </Card>
 
-            <label className="flex items-center gap-2.5 text-[13px] leading-[18px] text-ink cursor-pointer">
-              <input
-                type="checkbox"
-                checked={testSkipDelay}
-                onChange={(e) => setTestSkipDelay(e.target.checked)}
-                className="manual-step-checkbox focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-              />
-              <span>Omitir la pausa entre correos en esta prueba</span>
-            </label>
+          {/* Bloque 3: Tarea automática del servidor */}
+          <Card
+            as="section"
+            aria-label="Tarea automática"
+            className="px-6 py-5 flex flex-wrap gap-4 items-center justify-between"
+          >
+            <div className="max-w-[640px]">
+              <h2 className="font-display text-[16px] leading-[22px] font-semibold text-ink">
+                Tarea automática del servidor
+              </h2>
+              <p className="text-[13px] leading-[18px] text-ink-muted mt-0.5">
+                El servidor ejecuta una tanda solo cada 30 minutos. Esta
+                pantalla sirve para probar, no hace falta usarla para que los
+                correos salgan.
+              </p>
+            </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <Button
-                variant="secondary"
-                onClick={() => setIsConfirmRealBatchOpen(false)}
-              >
-                Cancelar
-              </Button>
-              <Button variant="primary" onClick={() => executeBatch(false)}>
-                Enviar correos reales
-              </Button>
+            <div className="text-left sm:text-right">
+              <div className="text-[12px] leading-[16px] text-ink-muted">
+                Última tanda automática
+              </div>
+              <div className="font-bold text-ink">
+                {formatLastAutoRun(warmup.last_batch_run_at)}
+              </div>
             </div>
           </Card>
         </div>
       )}
 
-      {/* Modal: Editar horario de una base */}
-      {editingBase && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="edit-base-schedule-title"
-          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
-        >
-          <Card
-            as="div"
-            className="w-full max-w-lg rounded-xl shadow-lg p-6 flex flex-col gap-4"
+      {/* ================================================================
+          MODALES
+         ================================================================ */}
+
+      {/* Modal: Confirmar envío de tanda real */}
+      <ModalDialog
+        isOpen={isConfirmRealBatchOpen}
+        onClose={() => setIsConfirmRealBatchOpen(false)}
+        ariaLabelledBy="confirm-real-batch-title"
+        maxWidthClassName="max-w-[480px]"
+      >
+        <header className="flex items-start justify-between gap-4">
+          <div>
+            <h2
+              id="confirm-real-batch-title"
+              className="font-display text-[22px] leading-[28px] font-semibold text-ink"
+            >
+              Enviar tanda ahora
+            </h2>
+            <p className="text-[14px] leading-[20px] text-ink-muted mt-1">
+              Los correos van a salir de verdad hacia las casillas de los leads
+              que tengan un paso pendiente dentro de horario.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Cerrar"
+            onClick={() => setIsConfirmRealBatchOpen(false)}
+            className="w-9 h-9 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <h3
-                id="edit-base-schedule-title"
-                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
-              >
-                Editar horario · {editingBase.name}
-              </h3>
+            <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+          </button>
+        </header>
+
+        {testSkipDelay && (
+          <div className="px-3.5 py-2.5 rounded-md bg-warning-bg text-warning-fg text-[13px] leading-[18px]">
+            Activaste <strong>Sin espera entre correos</strong>: los mensajes de
+            esta tanda saldrán seguidos sin pausa intermedia.
+          </div>
+        )}
+
+        <footer className="flex justify-end gap-2 pt-1">
+          <Button
+            variant="secondary"
+            size="lg"
+            onClick={() => setIsConfirmRealBatchOpen(false)}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="primary"
+            size="lg"
+            onClick={handleExecuteRealBatch}
+          >
+            Enviar tanda ahora
+          </Button>
+        </footer>
+      </ModalDialog>
+
+      {/* Modal: Editar base (maqueta envios-bases-editar.html) */}
+      <ModalDialog
+        isOpen={Boolean(editingBase)}
+        onClose={() => {
+          if (!isSavingBase) setEditingBase(null);
+        }}
+        disabledClose={isSavingBase}
+        ariaLabelledBy="edit-base-modal-title"
+        maxWidthClassName="max-w-[600px]"
+      >
+        {editingBase && (
+          <>
+            <header className="flex items-start justify-between gap-4">
+              <div>
+                <h2
+                  id="edit-base-modal-title"
+                  className="font-display text-[22px] leading-[28px] font-semibold text-ink"
+                >
+                  Editar base
+                </h2>
+                <p className="text-[14px] leading-[20px] text-ink-muted mt-1">
+                  Los cambios valen desde la próxima tanda.
+                </p>
+              </div>
               <button
                 type="button"
-                aria-label="Cerrar ventana"
+                aria-label="Cerrar"
                 disabled={isSavingBase}
                 onClick={() => setEditingBase(null)}
-                className="w-8 h-8 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                className="w-9 h-9 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
                 <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
               </button>
-            </div>
+            </header>
 
             <form
               onSubmit={handleSaveBaseModal}
               className="flex flex-col gap-4"
             >
               <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-                <span>Modo de horario</span>
-                <Select
-                  value={baseCustom ? "custom" : "global"}
-                  onChange={(e) => setBaseCustom(e.target.value === "custom")}
+                <span>Nombre de la base</span>
+                <Field
+                  value={editingBase.name}
+                  disabled
                   className="font-normal"
-                >
-                  <option value="global">Usar agenda general</option>
-                  <option value="custom">
-                    Horario propio (hora Argentina)
-                  </option>
-                </Select>
+                />
               </label>
 
-              {baseCustom && (
-                <>
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-[13px] leading-[18px] font-semibold text-ink">
-                      Días de envío
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[13px] leading-[18px] font-semibold text-ink">
+                  Horario de envío
+                </span>
+                <div>
+                  <SegmentedControl
+                    ariaLabel="Horario"
+                    options={SCHEDULE_MODE_OPTIONS}
+                    value={baseCustom ? "custom" : "global"}
+                    onChange={(val) => setBaseCustom(val === "custom")}
+                  />
+                </div>
+              </div>
+
+              <div
+                className={cn(
+                  "flex flex-col gap-4",
+                  !baseCustom && "opacity-55 pointer-events-none"
+                )}
+              >
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-[13px] leading-[18px] font-semibold text-ink">
+                    Días
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Días de la base"
+                    className="flex flex-wrap gap-1.5"
+                  >
+                    {DAYS_OF_WEEK.map((d) => {
+                      const active = displayedEditDays.includes(d.id);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          disabled={!baseCustom}
+                          aria-pressed={active}
+                          onClick={() =>
+                            setBaseDays(toggleDay(baseDays, d.id))
+                          }
+                          className={cn(
+                            "day-chip",
+                            active && "day-chip-active"
+                          )}
+                        >
+                          {d.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                  <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+                    <span>Desde (hora Argentina)</span>
+                    <Field
+                      type="time"
+                      disabled={!baseCustom}
+                      value={displayedEditStart}
+                      onChange={(e) => setBaseStart(e.target.value)}
+                      className="font-normal tabular-nums"
+                    />
+                  </label>
+
+                  <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+                    <span>Hasta (hora Argentina)</span>
+                    <Field
+                      type="time"
+                      disabled={!baseCustom}
+                      value={displayedEditEnd}
+                      onChange={(e) => setBaseEnd(e.target.value)}
+                      className="font-normal tabular-nums"
+                    />
+                    <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+                      {isEditOvernight
+                        ? "Pasa la medianoche: es una ventana nocturna."
+                        : "Admite horarios nocturnos, por ejemplo 22:00 a 05:00."}
                     </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {DAYS_OF_WEEK.map((d) => {
-                        const active = baseDays.includes(d.id);
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() =>
-                              setBaseDays(toggleDay(baseDays, d.id))
-                            }
-                            className={cn(
-                              "day-chip",
-                              active && "day-chip-active"
-                            )}
-                          >
-                            {d.short}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
+                  </label>
+                </div>
+              </div>
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-                      <span>Desde (ART)</span>
-                      <Field
-                        type="time"
-                        value={baseStart}
-                        onChange={(e) => setBaseStart(e.target.value)}
-                        className="font-normal tabular-nums"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-                      <span>Hasta (ART)</span>
-                      <Field
-                        type="time"
-                        value={baseEnd}
-                        onChange={(e) => setBaseEnd(e.target.value)}
-                        className="font-normal tabular-nums"
-                      />
-                    </label>
-                  </div>
-                </>
-              )}
+              <hr className="border-0 border-t border-border" />
 
-              <div className="flex gap-3 items-start pt-1">
+              <div className="flex gap-3 items-start">
                 <button
                   type="button"
                   role="switch"
@@ -1188,23 +1556,30 @@ export function SendingSchedulePanel({
                     id="sw-base-pause"
                     className="text-[14px] leading-[20px] font-semibold text-ink"
                   >
-                    Pausar envíos de esta base
+                    Pausar los envíos de esta base
                   </div>
                   <div className="text-[12px] leading-[16px] text-ink-muted">
-                    Los contactos de esta base esperan hasta que la reanudes.
+                    Los demás mercados siguen enviándose.
                   </div>
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2">
+              <footer className="flex justify-end gap-2 pt-2">
                 <Button
+                  type="button"
                   variant="secondary"
+                  size="lg"
                   disabled={isSavingBase}
                   onClick={() => setEditingBase(null)}
                 >
                   Cancelar
                 </Button>
-                <Button variant="primary" type="submit" disabled={isSavingBase}>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  type="submit"
+                  disabled={isSavingBase}
+                >
                   {isSavingBase && (
                     <Loader2
                       className="w-4 h-4 shrink-0 animate-spin"
@@ -1212,196 +1587,194 @@ export function SendingSchedulePanel({
                       aria-hidden="true"
                     />
                   )}
-                  {isSavingBase ? "Guardando…" : "Guardar cambios"}
+                  {isSavingBase ? "Guardando…" : "Guardar base"}
                 </Button>
-              </div>
+              </footer>
             </form>
-          </Card>
-        </div>
-      )}
+          </>
+        )}
+      </ModalDialog>
 
-      {/* Modal: Nueva base o mercado */}
-      {isNewBaseOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="create-new-base-title"
-          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
-        >
-          <Card
-            as="div"
-            className="w-full max-w-lg rounded-xl shadow-lg p-6 flex flex-col gap-4 max-h-[92vh] overflow-y-auto"
+      {/* Modal: Nueva base */}
+      <ModalDialog
+        isOpen={isNewBaseOpen}
+        onClose={() => {
+          if (!isCreatingBase) setIsNewBaseOpen(false);
+        }}
+        disabledClose={isCreatingBase}
+        ariaLabelledBy="create-new-base-title"
+        maxWidthClassName="max-w-[600px]"
+      >
+        <header className="flex items-start justify-between gap-4">
+          <div>
+            <h2
+              id="create-new-base-title"
+              className="font-display text-[22px] leading-[28px] font-semibold text-ink"
+            >
+              Nueva base
+            </h2>
+            <p className="text-[14px] leading-[20px] text-ink-muted mt-1">
+              Creá una base o mercado y definí si usa el horario general o uno
+              propio.
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Cerrar"
+            disabled={isCreatingBase}
+            onClick={() => setIsNewBaseOpen(false)}
+            className="w-9 h-9 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
           >
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <h3
-                id="create-new-base-title"
-                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
-              >
-                Nueva base o mercado
-              </h3>
-              <button
-                type="button"
-                aria-label="Cerrar ventana"
-                disabled={isCreatingBase}
-                onClick={() => setIsNewBaseOpen(false)}
-                className="w-8 h-8 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-              >
-                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
-              </button>
+            <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+          </button>
+        </header>
+
+        <form onSubmit={handleCreateBase} className="flex flex-col gap-4">
+          <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+            <span>Nombre de la base</span>
+            <Field
+              required
+              value={newBaseName}
+              onChange={(e) => setNewBaseName(e.target.value)}
+              placeholder="Ej. Base Brasil o Base Sudeste Asiático"
+              className="font-normal"
+            />
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>
+                Costo anual (USD){" "}
+                <span className="font-normal text-ink-muted">(opcional)</span>
+              </span>
+              <Field
+                type="number"
+                min={0}
+                step="0.01"
+                value={newBaseCost}
+                onChange={(e) => setNewBaseCost(e.target.value)}
+                className="font-normal tabular-nums"
+              />
+            </label>
+
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
+              <span>
+                Descripción{" "}
+                <span className="font-normal text-ink-muted">(opcional)</span>
+              </span>
+              <Field
+                value={newBaseDesc}
+                onChange={(e) => setNewBaseDesc(e.target.value)}
+                placeholder="Operadores emisivos…"
+                className="font-normal"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[13px] leading-[18px] font-semibold text-ink">
+              Horario de envío
+            </span>
+            <div>
+              <SegmentedControl
+                ariaLabel="Horario de la nueva base"
+                options={SCHEDULE_MODE_OPTIONS}
+                value={newBaseCustom ? "custom" : "global"}
+                onChange={(val) => setNewBaseCustom(val === "custom")}
+              />
             </div>
+          </div>
 
-            <form onSubmit={handleCreateBase} className="flex flex-col gap-4">
-              <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-                <span>Nombre de la base</span>
-                <Field
-                  required
-                  value={newBaseName}
-                  onChange={(e) => setNewBaseName(e.target.value)}
-                  placeholder="Ej. Base Brasil o Base Sudeste Asiático"
-                  className="font-normal"
-                />
-              </label>
+          {newBaseCustom && (
+            <div className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[13px] leading-[18px] font-semibold text-ink">
+                  Días
+                </span>
+                <div
+                  role="group"
+                  aria-label="Días de envío de la nueva base"
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {DAYS_OF_WEEK.map((d) => {
+                    const active = newBaseDays.includes(d.id);
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          setNewBaseDays(toggleDay(newBaseDays, d.id))
+                        }
+                        className={cn(
+                          "day-chip",
+                          active && "day-chip-active"
+                        )}
+                      >
+                        {d.short}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
                 <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-                  <span>
-                    Costo anual (USD){" "}
-                    <span className="font-normal text-ink-muted">
-                      (opcional)
-                    </span>
-                  </span>
+                  <span>Desde (hora Argentina)</span>
                   <Field
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={newBaseCost}
-                    onChange={(e) => setNewBaseCost(e.target.value)}
+                    type="time"
+                    value={newBaseStart}
+                    onChange={(e) => setNewBaseStart(e.target.value)}
                     className="font-normal tabular-nums"
                   />
                 </label>
 
                 <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-                  <span>
-                    Descripción{" "}
-                    <span className="font-normal text-ink-muted">
-                      (opcional)
-                    </span>
-                  </span>
+                  <span>Hasta (hora Argentina)</span>
                   <Field
-                    value={newBaseDesc}
-                    onChange={(e) => setNewBaseDesc(e.target.value)}
-                    placeholder="Operadores emisivos…"
-                    className="font-normal"
+                    type="time"
+                    value={newBaseEnd}
+                    onChange={(e) => setNewBaseEnd(e.target.value)}
+                    className="font-normal tabular-nums"
                   />
+                  <span className="font-normal text-[12px] leading-[16px] text-ink-muted">
+                    {isNewOvernight
+                      ? "Pasa la medianoche: es una ventana nocturna."
+                      : "Admite horarios nocturnos, por ejemplo 22:00 a 05:00."}
+                  </span>
                 </label>
               </div>
+            </div>
+          )}
 
-              <div className="flex gap-3 items-start">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={newBaseCustom}
-                  aria-labelledby="sw-new-base-custom"
-                  onClick={() => setNewBaseCustom((prev) => !prev)}
-                  className={cn(
-                    "toggle-switch mt-0.5",
-                    newBaseCustom && "toggle-switch-on"
-                  )}
-                >
-                  <span className="toggle-switch-thumb" />
-                </button>
-                <div>
-                  <div
-                    id="sw-new-base-custom"
-                    className="text-[14px] leading-[20px] font-semibold text-ink"
-                  >
-                    Definir horario propio (hora Argentina)
-                  </div>
-                  <div className="text-[12px] leading-[16px] text-ink-muted">
-                    Si lo desactivás, usa la agenda general.
-                  </div>
-                </div>
-              </div>
-
-              {newBaseCustom && (
-                <>
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-[13px] leading-[18px] font-semibold text-ink">
-                      Días de envío
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {DAYS_OF_WEEK.map((d) => {
-                        const active = newBaseDays.includes(d.id);
-                        return (
-                          <button
-                            key={d.id}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() =>
-                              setNewBaseDays(toggleDay(newBaseDays, d.id))
-                            }
-                            className={cn(
-                              "day-chip",
-                              active && "day-chip-active"
-                            )}
-                          >
-                            {d.short}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-                      <span>Desde (ART)</span>
-                      <Field
-                        type="time"
-                        value={newBaseStart}
-                        onChange={(e) => setNewBaseStart(e.target.value)}
-                        className="font-normal tabular-nums"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1.5 text-[13px] leading-[18px] font-semibold text-ink">
-                      <span>Hasta (ART)</span>
-                      <Field
-                        type="time"
-                        value={newBaseEnd}
-                        onChange={(e) => setNewBaseEnd(e.target.value)}
-                        className="font-normal tabular-nums"
-                      />
-                    </label>
-                  </div>
-                </>
+          <footer className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              disabled={isCreatingBase}
+              onClick={() => setIsNewBaseOpen(false)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="primary"
+              size="lg"
+              type="submit"
+              disabled={isCreatingBase}
+            >
+              {isCreatingBase && (
+                <Loader2
+                  className="w-4 h-4 shrink-0 animate-spin"
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                />
               )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  variant="secondary"
-                  disabled={isCreatingBase}
-                  onClick={() => setIsNewBaseOpen(false)}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  variant="primary"
-                  type="submit"
-                  disabled={isCreatingBase}
-                >
-                  {isCreatingBase && (
-                    <Loader2
-                      className="w-4 h-4 shrink-0 animate-spin"
-                      strokeWidth={1.9}
-                      aria-hidden="true"
-                    />
-                  )}
-                  {isCreatingBase ? "Creando…" : "Crear base"}
-                </Button>
-              </div>
-            </form>
-          </Card>
-        </div>
-      )}
+              {isCreatingBase ? "Creando…" : "Guardar base"}
+            </Button>
+          </footer>
+        </form>
+      </ModalDialog>
     </div>
   );
 }

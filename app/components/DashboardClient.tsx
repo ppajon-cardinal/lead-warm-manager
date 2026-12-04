@@ -320,6 +320,8 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
         ) : activeTab === "envios" ? (
           <EnviosView
             quota={stats?.quota}
+            leads={leads}
+            cadences={cadences}
             onSourcesUpdated={refreshSilently}
             onOpenReplies={() => handleTabChange("replies")}
             onOpenConversation={handleOpenConversation}

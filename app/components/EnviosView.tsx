@@ -8,12 +8,14 @@ import {
   type AnalyticsDashboardData,
 } from "@/app/actions/analytics";
 import { SendingSchedulePanel } from "@/app/components/SendingSchedulePanel";
+import { type Cadence, type Lead } from "@/types/database";
 import { cn } from "@/lib/utils";
 import {
   Badge,
   Button,
   Card,
   GlassPanel,
+  ModalDialog,
   ProgressBar,
 } from "@/app/components/ui";
 import {
@@ -26,13 +28,15 @@ import {
   X,
 } from "lucide-react";
 
-export type EnviosSubTab = "health" | "schedule";
+export type EnviosSubTab = "health" | "schedule" | "bases" | "tests";
 
 export interface EnviosViewProps {
   quota?: {
     emailsSentToday: number;
     dailyLimit: number;
   };
+  leads?: Lead[];
+  cadences?: Cadence[];
   onSourcesUpdated?: () => void;
   onOpenReplies?: () => void;
   onOpenConversation?: (leadId: string) => void;
@@ -95,6 +99,8 @@ function getNextBatchCaption(
 
 export function EnviosView({
   quota,
+  leads = [],
+  cadences = [],
   onSourcesUpdated,
   onOpenReplies,
   onOpenConversation,
@@ -223,7 +229,7 @@ export function EnviosView({
           </p>
         </div>
 
-        <nav aria-label="Secciones de Envíos" className="page-tabs">
+        <nav aria-label="Secciones" className="page-tabs">
           <button
             type="button"
             aria-current={subTab === "health" ? "page" : undefined}
@@ -246,6 +252,28 @@ export function EnviosView({
           >
             Horarios
           </button>
+          <button
+            type="button"
+            aria-current={subTab === "bases" ? "page" : undefined}
+            onClick={() => handleRequestTab("bases")}
+            className={cn(
+              "page-tab",
+              subTab === "bases" && "page-tab-active"
+            )}
+          >
+            Bases y mercados
+          </button>
+          <button
+            type="button"
+            aria-current={subTab === "tests" ? "page" : undefined}
+            onClick={() => handleRequestTab("tests")}
+            className={cn(
+              "page-tab",
+              subTab === "tests" && "page-tab-active"
+            )}
+          >
+            Pruebas
+          </button>
         </nav>
       </header>
 
@@ -258,10 +286,13 @@ export function EnviosView({
           />
           <span>Consultando estado de envíos y casilla…</span>
         </div>
-      ) : subTab === "schedule" ? (
+      ) : subTab !== "health" ? (
         <SendingSchedulePanel
+          mode={subTab}
           warmup={data.warmup}
           sources={data.sources}
+          leads={leads}
+          cadences={cadences}
           onRefresh={loadDashboard}
           onSourcesUpdated={onSourcesUpdated}
           onDirtyChange={setIsScheduleDirty}
@@ -757,59 +788,58 @@ export function EnviosView({
       )}
 
       {/* Modal: Confirmar salida de Horarios con cambios sin guardar */}
-      {pendingTab && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="discard-schedule-title"
-          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
-        >
-          <Card
-            as="div"
-            className="w-full max-w-md rounded-xl shadow-lg p-6 flex flex-col gap-4"
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-border">
-              <h3
-                id="discard-schedule-title"
-                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
-              >
-                Tenés cambios sin guardar
-              </h3>
-              <button
-                type="button"
-                aria-label="Cerrar ventana"
-                onClick={() => setPendingTab(null)}
-                className="w-8 h-8 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-              >
-                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
-              </button>
-            </div>
-
-            <p className="text-[14px] leading-[20px] text-ink-muted">
+      <ModalDialog
+        isOpen={Boolean(pendingTab)}
+        onClose={() => setPendingTab(null)}
+        ariaLabelledBy="discard-schedule-title"
+        maxWidthClassName="max-w-[460px]"
+      >
+        <header className="flex items-start justify-between gap-4">
+          <div>
+            <h2
+              id="discard-schedule-title"
+              className="font-display text-[22px] leading-[28px] font-semibold text-ink"
+            >
+              Tenés cambios sin guardar
+            </h2>
+            <p className="text-[14px] leading-[20px] text-ink-muted mt-1">
               Si cambiás de pestaña ahora, vas a perder los cambios que hiciste
               en la agenda general.
             </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Cerrar"
+            onClick={() => setPendingTab(null)}
+            className="w-9 h-9 rounded-sm inline-flex items-center justify-center text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          >
+            <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+          </button>
+        </header>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <Button variant="secondary" onClick={() => setPendingTab(null)}>
-                Seguir editando
-              </Button>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = pendingTab;
-                  setPendingTab(null);
-                  setIsScheduleDirty(false);
-                  setSubTab(next);
-                }}
-                className="inline-flex items-center justify-center gap-2 h-[var(--control-md)] px-[18px] rounded-md text-[14px] leading-[20px] font-semibold bg-danger-bg text-danger-fg border border-transparent hover:opacity-90 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-              >
-                Descartar cambios
-              </button>
-            </div>
-          </Card>
-        </div>
-      )}
+        <footer className="flex justify-end gap-2 pt-2">
+          <Button
+            variant="secondary"
+            size="lg"
+            onClick={() => setPendingTab(null)}
+          >
+            Seguir editando
+          </Button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!pendingTab) return;
+              const next = pendingTab;
+              setPendingTab(null);
+              setIsScheduleDirty(false);
+              setSubTab(next);
+            }}
+            className="inline-flex items-center justify-center gap-2 h-[var(--control-lg)] px-[18px] rounded-md text-[14px] leading-[20px] font-semibold bg-danger-bg text-danger-fg border border-danger-fg hover:opacity-90 cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+          >
+            Descartar cambios
+          </button>
+        </footer>
+      </ModalDialog>
     </div>
   );
 }
