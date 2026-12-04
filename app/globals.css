@@ -93,6 +93,28 @@ body {
   cursor: pointer;
 }
 
+.pipeline-column {
+  background-color: color-mix(in srgb, var(--surface-muted) 62%, transparent);
+}
+
+.pipeline-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  background-color: var(--neutral-bg);
+  color: var(--neutral-fg);
+}
+
+.modal-backdrop {
+  background-color: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
 /* grilla responsiva de tabla "Respuestas para atender" (apila debajo de 1100px, igual a hoy.html) */
 .replies-grid {
   display: grid;
