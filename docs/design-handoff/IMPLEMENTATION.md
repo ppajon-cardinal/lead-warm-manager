@@ -159,6 +159,39 @@ Rediseño de `ResourcesView.tsx` y `AccessControlView.tsx`. **No cambia lógica,
 
 **Reglas comunes**: mismas de las fases anteriores (lima solo de relleno, sin botones negros, vidrio solo en tarjetas métricas, tablas y formularios sólidos, solo tokens, voseo, sentence case). Todos los iconos con `aria-label` si van solos, foco visible, y cada modal con `role="dialog"`, `aria-modal="true"` y foco atrapado. Los datos de las maquetas (nombres, correos, direcciones IP, conteos) son inventados.
 
+## Fase 9: pantalla «Respuestas» (`screens/respuestas-bandeja.html` y `screens/respuestas-derivada.html`)
+
+Rediseño de `app/components/RepliesInboxView.tsx` y de cómo `DashboardClient.tsx` la envuelve. Es la única pantalla que sigue en el estilo anterior (botones violeta, correos en monoespaciada, columna de indicadores arriba). **No cambia lógica ni Server Actions** (`getReplyInboxOverview`, `getLeadConversation`, `forwardLeadConversationToSales`).
+
+**Estructura de la página**
+- Pasa al contenedor de las demás pantallas (`isBosqueTab`): agregá `replies` a esa lista y que scrollee con la página, sin la altura fija con `overflow-hidden`.
+- **Sacá la franja de seis indicadores de arriba** (Total contactos, En calentamiento, etc.) solo en esta pantalla: no sirven para decidir qué responder y le quitan ~90px a la lista. Los conteos útiles pasan a los chips.
+- Encabezado: «Respuestas», subtítulo «Lo que contestaron los leads. Revisá el hilo y derivalo a comercial cuando haya interés.», botón secundario «Revisar casilla ahora» (antes «Revisar Casilla (IMAP)») y botón de ícono «Actualizar bandeja» con `aria-label`.
+- Chips con conteo: **Todas, Por derivar, Derivadas** (el estado `"all" | "pending" | "forwarded"` que ya existe).
+
+**Lista de conversaciones** (columna de 360px, tarjeta sólida)
+- Cabecera con el título y conteo, un selector «Tipo» (Todas / Personas / Automáticas, usando `latest_reply_type`) y la búsqueda.
+- Cada fila: nombre de la agencia en negrita (o el contacto si no hay), fecha corta, **correo en fuente normal y gris** (no monoespaciada), asunto en `brand-ink` semibold, vista previa de dos líneas, y debajo el estado: «Pendiente de derivar» (warning), «Derivada a …» (success con check) o el tipo automático («Fuera de oficina» info, «Rebote» danger), más «N enviado · N resp.».
+- Fila activa: fondo `brand-soft` y barra izquierda de 4px en `olive`; navegable con teclado (`aria-current`).
+- **Quitá el prefijo «Re:» y el texto citado** de las vistas previas: mostrá la primera línea del mensaje nuevo, no «El vie, 4 de dic de 2026… escribió:».
+
+**Conversación**
+- Cabecera: nombre y agencia, correo, chips (idioma, base, país), badge de estado y enlace «Ver en Pipeline».
+- Mensajes como dos tipos de tarjeta: **enviado por nosotros** (fondo `surface-muted`, alineado a la izquierda) y **respuesta del lead** (fondo `surface`, borde `olive`, desplazada a la derecha). Cada una con etiqueta, fecha legible («Jue 4 dic, 12:30»), asunto en negrita y cuerpo de 14/22.
+- **El texto citado se oculta** detrás de un botón «Mostrar texto citado» (detectá líneas que empiezan con `>` y los encabezados «El … escribió:» / «On … wrote:»). Es el cambio que más acorta la lectura.
+- Fechas en hora Argentina, formato corto, sin segundos.
+
+**Derivar a comercial** (barra inferior de la tarjeta, sobre `surface-muted`)
+- Título «Derivar a comercial» y una línea: «Reenviamos el hilo completo al vendedor. Él puede responderle directo al cliente.» (reemplaza el texto técnico sobre `Reply-To`).
+- Campos: **Vendedor** (selector con los correos de comercial ya usados y «Otro correo…»; hoy es un input libre) y **Nota para el vendedor**.
+- Casillas: «Contabilizar como lead y marcarlo “Derivado a comercial”» e «Incluir botones para que el vendedor reporte con un clic (Odoo o venta en USD)». Ambas vienen marcadas como hoy.
+- Botón primario único «Reenviar hilo y derivar».
+- **Estado ya derivada**: la barra se reemplaza por un aviso `success-bg` con check: «Derivada a … · fecha · por quién · nota» y el botón «Ver en Derivados a comercial». No se vuelve a mostrar el formulario (si hace falta rederivar, un enlace «Derivar de nuevo»).
+
+**Estados a cubrir**: bandeja vacía («Todavía no hay respuestas. Cuando un lead conteste, aparece acá»), cargando (esqueleto de filas), error de IMAP con el mensaje legible y sin conversación elegida («Elegí una conversación de la izquierda»).
+
+Reglas de estilo, tokens y accesibilidad: las mismas de las fases anteriores. Los nombres, correos y fechas de las maquetas son inventados.
+
 ## Criterios de aceptación
 
 - Ningún color, radio ni sombra hardcodeado: todo sale de variables o clases del tema.
