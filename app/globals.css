@@ -339,6 +339,88 @@ body {
   transform: translateX(20px);
 }
 
+.modal-backdrop-blur {
+  background-color: color-mix(in srgb, var(--ink) 45%, transparent);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.resources-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 20px;
+}
+
+@media (max-width: 640px) {
+  .resources-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.user-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 700;
+  flex-shrink: 0;
+  background-color: var(--brand-soft);
+  color: var(--brand-ink);
+  border: 1px solid var(--olive);
+}
+
+.role-option {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface);
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.role-option:hover {
+  background-color: var(--surface-muted);
+}
+
+.role-option-active {
+  background-color: var(--brand-soft);
+  border-color: var(--olive);
+  box-shadow: 0 0 0 1px var(--olive);
+}
+
+.role-option-active:hover {
+  background-color: var(--brand-soft);
+}
+
+.role-option:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.role-radio-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-full);
+  border: 2px solid var(--border-strong);
+  flex-shrink: 0;
+  margin-top: 2px;
+  background-color: var(--surface);
+}
+
+.role-option-active .role-radio-dot {
+  border-color: var(--olive);
+  background: radial-gradient(circle, var(--olive) 0 40%, var(--surface) 45%);
+}
+
 /* grilla responsiva de tabla "Respuestas para atender" (apila debajo de 1100px, igual a hoy.html) */
 .replies-grid {
   display: grid;

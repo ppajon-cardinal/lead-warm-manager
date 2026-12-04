@@ -32,3 +32,4 @@ export {
   DataTableRow,
   DataTableCell,
 } from "./DataTable";
+export { ModalDialog, type ModalDialogProps } from "./ModalDialog";

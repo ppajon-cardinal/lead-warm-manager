@@ -267,7 +267,8 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
     activeTab === "cadences" ||
     activeTab === "resultados" ||
     activeTab === "derivados" ||
-    activeTab === "envios";
+    activeTab === "envios" ||
+    activeTab === "resources";
 
   return (
     <div
@@ -327,6 +328,12 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
               onSourcesUpdated={refreshSilently}
               onOpenReplies={() => handleTabChange("replies")}
               onOpenConversation={handleOpenConversation}
+            />
+          ) : activeTab === "resources" ? (
+            <ResourcesView
+              resources={resources}
+              cadences={cadences}
+              onRefresh={loadData}
             />
           ) : (
             <KanbanBoard
@@ -453,10 +460,6 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
                   initialLeadId={selectedReplyLeadId}
                   onDataChanged={refreshSilently}
                 />
-              )}
-
-              {activeTab === "resources" && (
-                <ResourcesView resources={resources} onRefresh={loadData} />
               )}
 
               {activeTab === "access" && currentUser?.role === "admin" && (
