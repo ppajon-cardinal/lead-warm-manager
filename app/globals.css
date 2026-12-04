@@ -85,6 +85,14 @@ body {
   background-color: color-mix(in srgb, var(--on-dark) 10%, transparent);
 }
 
+.manual-step-checkbox {
+  width: var(--icon-md);
+  height: var(--icon-md);
+  accent-color: var(--ink);
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
 /* grilla responsiva de tabla "Respuestas para atender" (apila debajo de 1100px, igual a hoy.html) */
 .replies-grid {
   display: grid;

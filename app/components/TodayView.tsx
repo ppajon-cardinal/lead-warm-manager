@@ -25,6 +25,12 @@ import {
   type AnalyticsDashboardData,
 } from "@/app/actions/analytics";
 import {
+  getTodayManualSteps,
+  completeManualCadenceStep,
+  type ManualStepTodayItem,
+  type TodayManualStepsOverview,
+} from "@/app/actions/manual-steps";
+import {
   ARGENTINA_TIMEZONE,
   getArgentinaNowParts,
   isWithinArgentinaSchedule,
@@ -48,6 +54,7 @@ interface TodayViewProps {
   initialThreads?: ReplyThreadSummary[];
   initialDefaultSalesEmail?: string;
   initialAnalytics?: AnalyticsDashboardData | null;
+  initialManualSteps?: TodayManualStepsOverview | null;
 }
 
 function formatInt(value: number): string {
@@ -176,9 +183,12 @@ export function TodayView({
   initialThreads,
   initialDefaultSalesEmail,
   initialAnalytics,
+  initialManualSteps,
 }: TodayViewProps) {
   const hasInitialData =
-    initialThreads !== undefined || initialAnalytics !== undefined;
+    initialThreads !== undefined ||
+    initialAnalytics !== undefined ||
+    initialManualSteps !== undefined;
   const [threads, setThreads] = useState<ReplyThreadSummary[]>(
     initialThreads ?? []
   );
@@ -188,7 +198,13 @@ export function TodayView({
   const [analytics, setAnalytics] = useState<AnalyticsDashboardData | null>(
     initialAnalytics ?? null
   );
+  const [manualOverview, setManualOverview] =
+    useState<TodayManualStepsOverview | null>(initialManualSteps ?? null);
   const [isLoadingToday, setIsLoadingToday] = useState(!hasInitialData);
+
+  // Estado para completar pasos manuales
+  const [completingIds, setCompletingIds] = useState<Set<string>>(new Set());
+  const [manualStepError, setManualStepError] = useState<string | null>(null);
 
   // Estado para derivación a comercial con aviso previo
   const [forwardingThread, setForwardingThread] = useState<ReplyThreadSummary | null>(
@@ -211,13 +227,15 @@ export function TodayView({
   const loadTodayDetails = useCallback(async () => {
     setIsLoadingToday(true);
     try {
-      const [inboxRes, analyticsRes] = await Promise.all([
+      const [inboxRes, analyticsRes, manualRes] = await Promise.all([
         getReplyInboxOverview(),
         getAnalyticsDashboard(),
+        getTodayManualSteps(),
       ]);
       setThreads(inboxRes.threads);
       setDefaultSalesEmail(inboxRes.defaultSalesEmail || "");
       setAnalytics(analyticsRes);
+      setManualOverview(manualRes);
     } catch (err) {
       console.error("[TodayView] Error al cargar datos de Hoy:", err);
     } finally {
@@ -281,6 +299,11 @@ export function TodayView({
     stats?.quota.remainingToday ?? Math.max(0, dailyLimit - sentToday);
   const canSendQuota = stats?.quota.canSend ?? sentToday < dailyLimit;
 
+  const pendingManualSteps = manualOverview?.pendingSteps ?? [];
+  const completedManualTodayCount = manualOverview?.completedTodayCount ?? 0;
+  const totalManualTodayCount =
+    pendingManualSteps.length + completedManualTodayCount;
+
   const warmup = analytics?.warmup;
   const isWarmupPaused = Boolean(warmup?.is_paused);
 
@@ -311,24 +334,49 @@ export function TodayView({
     return "Próxima tanda";
   }, [warmup, isWarmupPaused, canSendQuota, scheduleCheck.allowed]);
 
-  const bounceRatePct = analytics?.deliverability.bounceRatePct ?? 0;
+  const bounceRatePct =
+    manualOverview?.bounce7d.bounceRatePct ??
+    analytics?.deliverability.bounceRatePct ??
+    0;
   const maxBouncePct = warmup?.max_bounce_rate_pct ?? 5;
   const isBounceHealthy = bounceRatePct <= maxBouncePct;
 
-  // Subtitle en encabezado
+  // Subtítulo del encabezado
   const headerSubtitle = useMemo(() => {
     const autoSentence = isWarmupPaused
       ? "Los envíos automáticos están en pausa."
       : "Lo automático va solo.";
 
-    if (unansweredMetricCount === 0) {
-      return `No tenés respuestas pendientes por atender. ${autoSentence}`;
+    const repliesPart =
+      unansweredMetricCount === 1
+        ? "1 respuesta esperándote"
+        : `${formatInt(unansweredMetricCount)} respuestas esperándote`;
+
+    const manualPart =
+      totalManualTodayCount === 1
+        ? "1 paso manual para hoy"
+        : `${formatInt(totalManualTodayCount)} pasos manuales para hoy`;
+
+    if (unansweredMetricCount > 0 && totalManualTodayCount > 0) {
+      return `Hay ${repliesPart} y ${manualPart}. ${autoSentence}`;
     }
-    if (unansweredMetricCount === 1) {
-      return `Hay 1 respuesta esperándote. ${autoSentence}`;
+    if (unansweredMetricCount > 0) {
+      return `Hay ${repliesPart}. ${autoSentence}`;
     }
-    return `Hay ${formatInt(unansweredMetricCount)} respuestas esperándote. ${autoSentence}`;
-  }, [unansweredMetricCount, isWarmupPaused]);
+    if (pendingManualSteps.length > 0) {
+      const pendingText =
+        pendingManualSteps.length === 1
+          ? "1 paso manual pendiente para hoy"
+          : `${formatInt(pendingManualSteps.length)} pasos manuales pendientes para hoy`;
+      return `Tenés ${pendingText} y ninguna respuesta pendiente. ${autoSentence}`;
+    }
+    return `No tenés respuestas ni pasos manuales pendientes para hoy. ${autoSentence}`;
+  }, [
+    unansweredMetricCount,
+    totalManualTodayCount,
+    pendingManualSteps.length,
+    isWarmupPaused,
+  ]);
 
   // Etapas de pipeline proporcionales al máximo
   const pipelineStages = useMemo(() => {
@@ -365,6 +413,41 @@ export function TodayView({
       },
     ];
   }, [stats]);
+
+  const handleCompleteManualStep = async (step: ManualStepTodayItem) => {
+    if (!canMutate || completingIds.has(step.enrollment_id)) return;
+
+    setManualStepError(null);
+    setCompletingIds((prev) => new Set(prev).add(step.enrollment_id));
+
+    const res = await completeManualCadenceStep(step.enrollment_id);
+
+    if (res.success) {
+      setManualOverview((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          pendingSteps: prev.pendingSteps.filter(
+            (s) => s.enrollment_id !== step.enrollment_id
+          ),
+          completedTodayCount: prev.completedTodayCount + 1,
+        };
+      });
+      setCompletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(step.enrollment_id);
+        return next;
+      });
+      onStatsChanged();
+    } else {
+      setCompletingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(step.enrollment_id);
+        return next;
+      });
+      setManualStepError(res.error || "No se pudo completar el paso manual.");
+    }
+  };
 
   const handleOpenForward = (thread: ReplyThreadSummary) => {
     setForwardFeedback(null);
@@ -524,7 +607,7 @@ export function TodayView({
           />
         </GlassPanel>
 
-        {/* 3. Pasos manuales (sin consulta en backend todavía) */}
+        {/* 3. Pasos manuales */}
         <GlassPanel
           as="div"
           variant="light"
@@ -540,14 +623,28 @@ export function TodayView({
             />
           </div>
           <div className="font-display tabular-nums text-[36px] leading-[40px] font-semibold tracking-[-0.03em] text-ink">
-            —
+            {manualOverview ? formatInt(totalManualTodayCount) : "—"}
           </div>
-          <div className="text-[12px] leading-[16px] text-ink-muted">
-            LinkedIn · sin consulta activa
+          <div className="text-[12px] leading-[16px] text-ink-muted tabular-nums">
+            {!manualOverview
+              ? "LinkedIn · cargando…"
+              : completedManualTodayCount > 0
+                ? `LinkedIn · ${formatInt(completedManualTodayCount)} ${
+                    completedManualTodayCount === 1
+                      ? "ya completado"
+                      : "ya completados"
+                  }`
+                : pendingManualSteps.length > 0
+                  ? `LinkedIn · ${
+                      pendingManualSteps.length === 1
+                        ? "pendiente hoy"
+                        : "pendientes hoy"
+                    }`
+                  : "LinkedIn · al día por hoy"}
           </div>
         </GlassPanel>
 
-        {/* 4. Rebote */}
+        {/* 4. Rebote (7 días) */}
         <GlassPanel
           as="div"
           variant="light"
@@ -563,10 +660,10 @@ export function TodayView({
             />
           </div>
           <div className="font-display tabular-nums text-[36px] leading-[40px] font-semibold tracking-[-0.03em] text-ink">
-            {analytics ? `${formatDecimal(bounceRatePct)} %` : "—"}
+            {manualOverview || analytics ? `${formatDecimal(bounceRatePct)} %` : "—"}
           </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-[16px]">
-            {analytics ? (
+            {manualOverview || analytics ? (
               isBounceHealthy ? (
                 <Badge tone="success">
                   <Check
@@ -877,7 +974,7 @@ export function TodayView({
         <div className="flex flex-wrap gap-6 items-start">
           {/* Columna izquierda */}
           <div className="flex-[1_1_380px] min-w-0 flex flex-col gap-6">
-            {/* Pasos manuales de hoy (estado vacío honesto hasta crear Server Action) */}
+            {/* Pasos manuales de hoy */}
             <Card aria-labelledby="t-man" className="overflow-hidden">
               <div className="p-5">
                 <h2
@@ -891,27 +988,104 @@ export function TodayView({
                 </p>
               </div>
 
-              <div className="px-5 py-6 border-t border-border flex flex-col gap-2">
-                <div className="flex items-center gap-2">
-                  <Badge tone="brand-soft">LinkedIn</Badge>
-                  <span className="text-[13px] leading-[18px] font-semibold text-ink">
-                    Sin cola manual conectada todavía
-                  </span>
+              {manualStepError && (
+                <div className="mx-5 mb-4 px-3 py-2 rounded-sm bg-danger-bg text-danger-fg text-[13px] leading-[18px] flex items-center gap-2">
+                  <AlertTriangle
+                    className="w-4 h-4 shrink-0"
+                    strokeWidth={1.9}
+                    aria-hidden="true"
+                  />
+                  <span>{manualStepError}</span>
                 </div>
-                <p className="text-[13px] leading-[18px] text-ink-muted">
-                  Todavía falta la consulta en el servidor para traer los pasos de
-                  LinkedIn que vencen hoy y registrar cada tilde como completado.
-                </p>
-                <div className="pt-1">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onNavigate("kanban")}
-                  >
-                    Revisar secuencias en pipeline
-                  </Button>
+              )}
+
+              {isLoadingToday ? (
+                <div className="px-5 py-6 border-t border-border text-[13px] leading-[18px] text-ink-muted">
+                  Cargando pasos manuales de hoy…
                 </div>
-              </div>
+              ) : pendingManualSteps.length === 0 ? (
+                <div className="px-5 py-6 border-t border-border text-[13px] leading-[18px] text-ink-muted">
+                  {completedManualTodayCount > 0
+                    ? `Ya completaste ${
+                        completedManualTodayCount === 1
+                          ? "el paso manual de hoy"
+                          : `los ${formatInt(
+                              completedManualTodayCount
+                            )} pasos manuales de hoy`
+                      }.`
+                    : "No tenés pasos manuales de LinkedIn pendientes para hoy."}
+                </div>
+              ) : (
+                <>
+                  {pendingManualSteps.map((step) => {
+                    const isCompleting = completingIds.has(step.enrollment_id);
+                    const metaLine = [
+                      step.company_name,
+                      step.company_country,
+                      `paso ${formatInt(step.step_order)} de ${formatInt(
+                        step.total_steps
+                      )}`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
+
+                    return (
+                      <label
+                        key={step.enrollment_id}
+                        title={step.instructions_preview || undefined}
+                        className="flex items-center gap-4 px-5 py-4 border-t border-border hover:bg-surface-muted transition-colors duration-150 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isCompleting}
+                          disabled={!canMutate || isCompleting}
+                          onChange={() => handleCompleteManualStep(step)}
+                          className="manual-step-checkbox shrink-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:opacity-45 disabled:cursor-not-allowed"
+                        />
+                        <span className="flex-1 min-w-0">
+                          <span className="block font-semibold text-ink truncate">
+                            {step.action_title}
+                          </span>
+                          <span className="block text-[12px] leading-[16px] text-ink-subtle tabular-nums truncate">
+                            {metaLine}
+                          </span>
+                        </span>
+                        {step.linkedin_url ? (
+                          <a
+                            href={step.linkedin_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            aria-label={`Abrir perfil de LinkedIn de ${step.first_name}`}
+                            className="rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring shrink-0"
+                          >
+                            <Badge
+                              tone="brand-soft"
+                              className="hover:bg-brand hover:text-on-brand transition-colors duration-150"
+                            >
+                              LinkedIn
+                            </Badge>
+                          </a>
+                        ) : (
+                          <Badge tone="brand-soft" className="shrink-0">
+                            LinkedIn
+                          </Badge>
+                        )}
+                      </label>
+                    );
+                  })}
+
+                  {completedManualTodayCount > 0 && (
+                    <div className="px-5 py-3 border-t border-border bg-surface-muted text-[13px] leading-[18px] text-ink-muted tabular-nums">
+                      {completedManualTodayCount === 1
+                        ? "Otro paso ya está completado hoy."
+                        : `Otros ${formatInt(
+                            completedManualTodayCount
+                          )} pasos ya están completados hoy.`}
+                    </div>
+                  )}
+                </>
+              )}
             </Card>
 
             {/* Pipeline ahora */}
