@@ -58,7 +58,7 @@ Rediseño de `app/components/KanbanBoard.tsx` y `LeadCard.tsx`. **No cambia lóg
 
 **Vista tablero**
 - Seis columnas con los `COLUMNS` actuales: Sin iniciar, En calentamiento, Respondió, Derivado a comercial, En base maestra, Sin respuesta. Cada una de 296px de ancho, con scroll horizontal del contenedor, punto de color por etapa, título, subtítulo y contador.
-- Tarjeta de lead: nombre en negrita, `agencia · país` en gris, chip de idioma, badge de afinidad (`relevance_tier`: Alta = éxito, Media = info, Baja = neutro, DMC = peligro). Si tiene secuencia activa: «Paso X de Y» con barra de avance (`olive`) y el próximo envío en negrita (`enrollment.next_run_at`). En «Sin iniciar» el botón «Inscribir en cadencia» (`onEnrollInSequence`); en «Respondió», «Abrir conversación» (`onOpenConversation`).
+- Tarjeta de lead: nombre en negrita, `agencia · país` en gris, chip de idioma, badge de afinidad (`relevance_tier`: Alta = éxito, Media = info, Baja = neutro, DMC = peligro). Si tiene secuencia activa: «Paso X de Y» con barra de avance (`olive`) y el próximo envío en negrita (`enrollment.next_run_at`). En «Sin iniciar» el botón «Inscribir en secuencia» (`onEnrollInSequence`); en «Respondió», «Abrir conversación» (`onOpenConversation`).
 - **Ya no se muestra el correo en fuente monoespaciada** como dato principal: el nombre manda y el correo aparece en la vista detallada o al pasar el cursor.
 - Durante el arrastre (`draggedOverCol`), la columna destino se resalta con fondo `brand-soft` y contorno `olive` de 2px, y muestra el recuadro punteado «Soltá acá para…».
 - Pie de columna: «Ver N más» cuando hay más leads que `PAGE_SIZE`.
@@ -70,6 +70,31 @@ Rediseño de `app/components/KanbanBoard.tsx` y `LeadCard.tsx`. **No cambia lóg
 - Filas seleccionadas con fondo `brand-soft`. Pie con «Mostrando 1–50 de N leads» y paginación (página activa en lima con borde `olive`).
 
 **Estilos de etapa** (no uses colores sueltos): Sin iniciar = `ink-subtle`, En calentamiento = `amber`, Respondió = `info-fg`, Derivado a comercial = `olive`, En base maestra = `success-fg`, Sin respuesta = `ink`.
+
+## Fase 6: pantalla «Secuencias» (`screens/secuencias-lista.html` y `screens/secuencias-editor.html`)
+
+Rediseño de `app/components/CadencesView.tsx`. **No cambia lógica ni Server Actions** (`createCadenceWithSteps`, `updateCadenceWithSteps`, `toggleCadenceStatus`, `deleteCadence`) **ni el esquema**. Es una de las dos excepciones que ya conocés: el modal pasa a página completa.
+
+**Renombrar en toda la interfaz: «Cadencias» pasa a «Secuencias».** Menú (`Navbar.tsx`, el id interno `cadences` puede quedar), títulos, botones («Nueva secuencia», «Inscribir en secuencia»), mensajes y confirmaciones. Los nombres de código y de tablas no se tocan.
+
+**Textos sin jerga:** «Email automático» (no «Email Resend»), «Tarea de LinkedIn» (`linkedin_manual`), «pasos» (no «toques programados»). Sentence case en todo; sin «Crear Nueva Secuencia».
+
+**Listado**
+- Título «Secuencias» con subtítulo y un único botón primario «Nueva secuencia».
+- Filtro Todas / Activas / Pausadas con conteos y búsqueda por nombre.
+- Una tarjeta sólida por secuencia: nombre, badge «Activa» (con check) o «Pausada», descripción, y acciones «Editar secuencia» (secundario), «Pausar/Activar» (fantasma) y un menú «Más acciones» con **Duplicar** y **Eliminar** (con confirmación; no dejar el tacho suelto junto a Editar).
+- Recorrido: un círculo por paso (email = lima con borde `olive`; LinkedIn = `surface` con borde), unidos por una línea; debajo, **día acumulado** (suma de `delay_days`), canal y nombre corto del paso. Con scroll horizontal si hay muchos pasos.
+- Cifras a la derecha: inscriptos, en curso, respondieron. **Hoy `CadencesView` no recibe estos datos**: salen de `cadence_enrollments` (y del estado del lead). Sumá la consulta en `getCadences` o en el padre; si no se puede, ocultá el bloque y avisame. Los números de la maqueta son de ejemplo.
+- «Empezá desde una plantilla» va **debajo** de las secuencias (`PRESET_SEQUENCES`: `badge`, `name`, `description`, cantidad de pasos, `targetMarket`). Si no hay ninguna secuencia, sube arriba como primer elemento. «Usar esta plantilla» abre el editor ya cargado (reemplaza el `setTimeout` actual por estado inicial).
+
+**Editor (página completa, no modal)**
+- Encabezado: volver a «Secuencias», título editable, «Cancelar» y «Guardar secuencia» (primario), con aviso «Cambios sin guardar». Pedí confirmación al salir con cambios.
+- Datos generales: nombre y «Para quién es» (`description`, opcional).
+- Tres columnas: **pasos** (lista con ícono de canal, asunto, día acumulado, espera entre pasos, «Agregar paso»; el seleccionado en `brand-soft` con borde `olive`), **formulario del paso** (tipo de contacto con selector, espera en días, asunto —solo email—, mensaje, recurso opcional, «Quitar paso» en rojo fantasma) y **vista previa** en `GlassPanel`.
+- Variables: botones «Nombre», «Agencia», «Enlace al recurso», «País» que insertan `{{first_name}}`, `{{company_name}}`, `{{resource_url}}` y el equivalente del país en el cursor. Si el `template-engine` no soporta país, quitá ese botón.
+- Vista previa: renderizá el paso con los datos de un lead real (reutilizá `template-engine`) y reemplazá `dangerouslySetInnerHTML` con la marca fija «Paris South America Tours». Debajo, controles de validación: datos del lead completos, recurso presente y mensajes vacíos por paso.
+- Reglas de contenido: no se puede quitar el último paso; «Esperar» en días enteros ≥ 0 (el paso 1 es 0).
+- Accesibilidad: lista de pasos navegable con teclado, `aria-current="step"` en el activo, etiquetas visibles en todos los campos.
 
 ## Criterios de aceptación
 
