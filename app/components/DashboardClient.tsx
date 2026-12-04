@@ -268,7 +268,8 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
     activeTab === "resultados" ||
     activeTab === "derivados" ||
     activeTab === "envios" ||
-    activeTab === "resources";
+    activeTab === "resources" ||
+    activeTab === "access";
 
   return (
     <div
@@ -335,6 +336,8 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
               cadences={cadences}
               onRefresh={loadData}
             />
+          ) : activeTab === "access" && currentUser?.role === "admin" ? (
+            <AccessControlView currentUser={currentUser} />
           ) : (
             <KanbanBoard
               leads={leads}
@@ -460,10 +463,6 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
                   initialLeadId={selectedReplyLeadId}
                   onDataChanged={refreshSilently}
                 />
-              )}
-
-              {activeTab === "access" && currentUser?.role === "admin" && (
-                <AccessControlView currentUser={currentUser} />
               )}
             </div>
           )}
