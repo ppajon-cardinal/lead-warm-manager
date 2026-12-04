@@ -132,7 +132,7 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
 
   const handleTabChange = (nextTab: NavTab) => {
     setActiveTab(nextTab);
-    if (nextTab === "kanban" || nextTab === "today") {
+    if (nextTab === "kanban" || nextTab === "today" || nextTab === "cadences") {
       refreshSilently();
     }
   };
@@ -261,7 +261,8 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
   const isBosqueTab =
     activeTab === "today" ||
     activeTab === "importer" ||
-    activeTab === "kanban";
+    activeTab === "kanban" ||
+    activeTab === "cadences";
 
   return (
     <div
@@ -297,6 +298,13 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
               cadences={cadences}
               onImportComplete={handleImportComplete}
               onNavigate={handleTabChange}
+            />
+          ) : activeTab === "cadences" ? (
+            <CadencesView
+              cadences={cadences}
+              resources={resources}
+              leads={leads}
+              onRefresh={loadData}
             />
           ) : (
             <KanbanBoard
@@ -427,14 +435,6 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
 
               {activeTab === "resources" && (
                 <ResourcesView resources={resources} onRefresh={loadData} />
-              )}
-
-              {activeTab === "cadences" && (
-                <CadencesView
-                  cadences={cadences}
-                  resources={resources}
-                  onRefresh={loadData}
-                />
               )}
 
               {activeTab === "analytics" && (

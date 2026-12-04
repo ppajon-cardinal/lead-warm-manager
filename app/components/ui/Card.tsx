@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 export type CardVariant = "default" | "brand";
 
 export interface CardProps extends React.HTMLAttributes<HTMLElement> {
-  as?: "div" | "section" | "article";
+  as?: "div" | "section" | "article" | "aside";
   variant?: CardVariant;
 }
 

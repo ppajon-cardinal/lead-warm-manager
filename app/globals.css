@@ -121,6 +121,25 @@ body {
   background-color: color-mix(in srgb, var(--ink) 45%, transparent);
 }
 
+.sequence-editor-grid {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 320px;
+  gap: var(--space-6);
+  align-items: start;
+}
+
+@media (max-width: 1180px) {
+  .sequence-editor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.sequence-step-active {
+  border-color: var(--olive);
+  background-color: var(--brand-soft);
+  box-shadow: 0 0 0 1px var(--olive);
+}
+
 /* grilla responsiva de tabla "Respuestas para atender" (apila debajo de 1100px, igual a hoy.html) */
 .replies-grid {
   display: grid;
