@@ -15,8 +15,8 @@ const dmSans = DM_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Lead Manager | Latincoming",
-  description: "Prospección y calentamiento de agencias emisivas de Latincoming",
+  title: "Lead WarmUp",
+  description: "Prospección y calentamiento de contactos B2B",
 };
 
 export default function RootLayout({

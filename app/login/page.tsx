@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import {
-  Globe,
+  Users,
   Lock,
   Mail,
   User,
@@ -84,14 +84,14 @@ export default function LoginPage() {
       <div className="w-full max-w-md space-y-6">
         {/* Brand Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex items-center justify-center rounded-2xl bg-indigo-600 p-3 text-white shadow-sm">
-            <Globe className="h-7 w-7" />
+          <div className="inline-flex items-center justify-center rounded-lg bg-brand border border-olive p-3 text-on-brand shadow-sm">
+            <Users className="h-7 w-7" strokeWidth={1.9} aria-hidden="true" />
           </div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            Latincoming — Lead Warm Manager
+          <h1 className="font-display text-2xl font-semibold text-ink tracking-tight">
+            Lead WarmUp
           </h1>
-          <p className="text-xs text-slate-500">
-            Consola de Prospección B2B y Calentamiento de Dominio
+          <p className="text-xs text-ink-muted">
+            Prospección y calentamiento de contactos B2B
           </p>
         </div>
 

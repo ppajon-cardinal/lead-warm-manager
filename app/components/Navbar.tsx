@@ -2,7 +2,7 @@
 
 import React from "react";
 import {
-  Leaf,
+  Users,
   Sun,
   SquareKanban,
   MessageSquare,
@@ -205,14 +205,11 @@ export function Navbar({
       {/* Marca */}
       <div className="flex items-center gap-3 px-2">
         <div className="w-9 h-9 rounded-md bg-brand text-on-brand flex items-center justify-center shrink-0">
-          <Leaf className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
+          <Users className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
         </div>
         <div className="min-w-0">
           <div className="font-display text-[18px] leading-[22px] font-semibold text-on-dark truncate">
-            Latincoming
-          </div>
-          <div className="text-[12px] leading-[16px] sidebar-muted truncate">
-            Lead Manager
+            Lead WarmUp
           </div>
         </div>
       </div>

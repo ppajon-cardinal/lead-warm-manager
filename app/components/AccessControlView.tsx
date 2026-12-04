@@ -520,7 +520,7 @@ export function AccessControlView({
               Accesos
             </h1>
             <p className="text-[14px] leading-[20px] text-ink-muted">
-              Quién puede entrar a Lead Manager y qué puede hacer.
+              Quién puede entrar a Lead WarmUp y qué puede hacer.
             </p>
           </div>
 
@@ -1063,7 +1063,7 @@ export function AccessControlView({
               Nuevo usuario
             </h2>
             <p className="text-[14px] leading-[20px] text-ink-muted mt-1">
-              Va a poder entrar a Lead Manager con su correo y la contraseña
+              Va a poder entrar a Lead WarmUp con su correo y la contraseña
               inicial.
             </p>
           </div>
