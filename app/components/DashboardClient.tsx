@@ -258,7 +258,10 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
     loadData();
   };
 
-  const isBosqueTab = activeTab === "today" || activeTab === "importer";
+  const isBosqueTab =
+    activeTab === "today" ||
+    activeTab === "importer" ||
+    activeTab === "kanban";
 
   return (
     <div
@@ -288,12 +291,32 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
               onOpenConversation={handleOpenConversation}
               onStatsChanged={refreshSilently}
             />
-          ) : (
+          ) : activeTab === "importer" ? (
             <CsvUploader
               sources={sources}
               cadences={cadences}
               onImportComplete={handleImportComplete}
               onNavigate={handleTabChange}
+            />
+          ) : (
+            <KanbanBoard
+              leads={leads}
+              cadences={cadences}
+              sources={sources}
+              onStatusChange={handleStatusChange}
+              onDelete={handleDeleteLead}
+              onEdit={handleOpenEditLead}
+              onNewLead={handleOpenCreateLead}
+              onAdvanceStep={handleAdvanceStep}
+              onEnrollInSequence={handleEnrollInSequence}
+              onBulkEnroll={handleBulkEnroll}
+              onBulkStatusChange={handleBulkStatusChange}
+              onBulkAssignSource={handleBulkAssignSource}
+              onBulkDelete={handleBulkDelete}
+              onBulkSuppress={handleBulkSuppress}
+              onOpenConversation={handleOpenConversation}
+              onOpenImporter={() => handleTabChange("importer")}
+              onRefresh={loadData}
             />
           )}
         </main>
@@ -395,27 +418,6 @@ export function DashboardClient({ initialUser, initialBuildId }: DashboardClient
 
           {!isLoading && (
             <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-              {activeTab === "kanban" && (
-                <KanbanBoard
-                  leads={leads}
-                  cadences={cadences}
-                  sources={sources}
-                  onStatusChange={handleStatusChange}
-                  onDelete={handleDeleteLead}
-                  onEdit={handleOpenEditLead}
-                  onNewLead={handleOpenCreateLead}
-                  onAdvanceStep={handleAdvanceStep}
-                  onEnrollInSequence={handleEnrollInSequence}
-                  onBulkEnroll={handleBulkEnroll}
-                  onBulkStatusChange={handleBulkStatusChange}
-                  onBulkAssignSource={handleBulkAssignSource}
-                  onBulkDelete={handleBulkDelete}
-                  onBulkSuppress={handleBulkSuppress}
-                  onOpenConversation={handleOpenConversation}
-                  onRefresh={loadData}
-                />
-              )}
-
               {activeTab === "replies" && (
                 <RepliesInboxView
                   initialLeadId={selectedReplyLeadId}

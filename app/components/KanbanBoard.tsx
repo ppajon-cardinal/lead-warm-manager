@@ -1,44 +1,48 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Search,
+  Upload,
+  Plus,
+  X,
+  Loader2,
+  AlertTriangle,
+} from "lucide-react";
 import {
   type Lead,
   type LeadStatus,
   type Cadence,
   type LeadSource,
-  type RelevanceTier,
   type SuppressionReason,
 } from "@/types/database";
-import { LeadCard } from "./LeadCard";
-import {
-  Search,
-  Filter,
-  Inbox,
-  Flame,
-  MessageSquare,
-  UserCheck,
-  Database,
-  Clock,
-  UserPlus,
-  Workflow,
-  X,
-  SlidersHorizontal,
-  Table as TableIcon,
-  LayoutGrid,
-  Edit2,
-  Trash2,
-  ShieldAlert,
-  ShieldCheck,
-  ChevronLeft,
-  ChevronRight,
-  Ban,
-  Send,
-  Loader2,
-} from "lucide-react";
 import { getBrevoStatusAndLists, syncLeadsToBrevo } from "@/app/actions/brevo";
 import { type BrevoList } from "@/lib/brevo";
+import { cn } from "@/lib/utils";
+import {
+  LeadCard,
+  RELEVANCE_BADGE_CONFIG,
+  formatNextSendLabel,
+} from "./LeadCard";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  Card,
+  DataTable,
+  DataTableBody,
+  DataTableCell,
+  DataTableHead,
+  DataTableHeaderCell,
+  DataTableRow,
+  Field,
+  GlassPanel,
+  ProgressBar,
+  SegmentedControl,
+  Select,
+} from "@/app/components/ui";
 
-interface KanbanBoardProps {
+export interface KanbanBoardProps {
   leads: Lead[];
   cadences?: Cadence[];
   sources?: LeadSource[];
@@ -54,78 +58,105 @@ interface KanbanBoardProps {
   onBulkDelete?: (leadIds: string[]) => Promise<void>;
   onBulkSuppress?: (leadIds: string[], reason: SuppressionReason) => Promise<void>;
   onOpenConversation?: (leadId: string) => void;
+  onOpenImporter?: () => void;
   onRefresh: () => void;
+  initialViewMode?: "compact" | "expanded" | "table";
+  initialSelectedIds?: string[];
+  initialDraggedOverCol?: LeadStatus | null;
 }
 
 interface ColumnConfig {
   id: LeadStatus;
   title: string;
   subtitle: string;
-  icon: React.ReactNode;
-  headerBorder: string;
-  badgeBg: string;
+  dotClass: string;
+  dropLabel: string;
 }
 
 const COLUMNS: ColumnConfig[] = [
   {
     id: "new",
-    title: "Sin Iniciar",
+    title: "Sin iniciar",
     subtitle: "Por entrar a secuencia",
-    icon: <Inbox className="h-3.5 w-3.5 text-slate-500" />,
-    headerBorder: "border-slate-400 text-slate-800",
-    badgeBg: "bg-slate-200 text-slate-800",
+    dotClass: "bg-ink-subtle",
+    dropLabel: "Soltá acá para mover a Sin iniciar",
   },
   {
     id: "in_sequence",
-    title: "En Calentamiento",
+    title: "En calentamiento",
     subtitle: "Secuencia activa",
-    icon: <Flame className="h-3.5 w-3.5 text-amber-500" />,
-    headerBorder: "border-amber-400 text-amber-900",
-    badgeBg: "bg-amber-100 text-amber-900",
+    dotClass: "bg-chart-2",
+    dropLabel: "Soltá acá para pasar a calentamiento",
   },
   {
     id: "replied",
     title: "Respondió",
     subtitle: "Abrió conversación",
-    icon: <MessageSquare className="h-3.5 w-3.5 text-blue-500" />,
-    headerBorder: "border-blue-400 text-blue-900",
-    badgeBg: "bg-blue-100 text-blue-900",
+    dotClass: "bg-info-fg",
+    dropLabel: "Soltá acá para marcar como respondió",
   },
   {
     id: "assigned_to_sales",
-    title: "Derivado Comercial",
+    title: "Derivado a comercial",
     subtitle: "Atención comercial",
-    icon: <UserCheck className="h-3.5 w-3.5 text-purple-500" />,
-    headerBorder: "border-purple-400 text-purple-900",
-    badgeBg: "bg-purple-100 text-purple-900",
+    dotClass: "bg-olive",
+    dropLabel: "Soltá acá para derivar a comercial",
   },
   {
     id: "added_to_master",
-    title: "En Base Maestra",
-    subtitle: "Listo / Brevo",
-    icon: <Database className="h-3.5 w-3.5 text-emerald-500" />,
-    headerBorder: "border-emerald-400 text-emerald-900",
-    badgeBg: "bg-emerald-100 text-emerald-900",
+    title: "En base maestra",
+    subtitle: "Lista en Brevo",
+    dotClass: "bg-success-fg",
+    dropLabel: "Soltá acá para mover a base maestra",
   },
   {
     id: "unresponsive",
-    title: "Sin Respuesta",
+    title: "Sin respuesta",
     subtitle: "Secuencia finalizada",
-    icon: <Clock className="h-3.5 w-3.5 text-slate-400" />,
-    headerBorder: "border-slate-300 text-slate-600",
-    badgeBg: "bg-slate-100 text-slate-600",
+    dotClass: "bg-ink",
+    dropLabel: "Soltá acá para marcar sin respuesta",
   },
 ];
 
-const RELEVANCE_STYLES: Record<RelevanceTier, { label: string; cls: string }> = {
-  high: { label: "Alta", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
-  medium: { label: "Media", cls: "bg-blue-50 text-blue-700 border-blue-200" },
-  low: { label: "Baja", cls: "bg-slate-100 text-slate-600 border-slate-200" },
-  competitor: { label: "DMC", cls: "bg-rose-50 text-rose-700 border-rose-200" },
-  unscored: { label: "—", cls: "bg-slate-50 text-slate-400 border-slate-200" },
+const STATUS_BADGE_CONFIG: Record<
+  LeadStatus,
+  { label: string; tone: BadgeTone }
+> = {
+  new: { label: "Sin iniciar", tone: "neutral" },
+  in_sequence: { label: "En calentamiento", tone: "warning" },
+  replied: { label: "Respondió", tone: "info" },
+  assigned_to_sales: { label: "Derivado a comercial", tone: "brand-soft" },
+  added_to_master: { label: "En base maestra", tone: "success" },
+  unresponsive: { label: "Sin respuesta", tone: "neutral" },
+  bounced: { label: "Rebotado", tone: "danger" },
+  unsubscribed: { label: "Dado de baja", tone: "neutral" },
 };
 
 const PAGE_SIZE = 50;
+
+function formatInt(value: number): string {
+  return Math.round(value).toLocaleString("es-AR");
+}
+
+function buildPaginationItems(
+  current: number,
+  total: number
+): Array<number | "ellipsis"> {
+  if (total <= 6) {
+    return Array.from({ length: total }, (_, idx) => idx + 1);
+  }
+  const items: Array<number | "ellipsis"> = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(total - 1, Math.max(3, current + 1));
+
+  if (start > 2) items.push("ellipsis");
+  for (let p = start; p <= end; p++) {
+    items.push(p);
+  }
+  if (end < total - 1) items.push("ellipsis");
+  items.push(total);
+  return items;
+}
 
 export function KanbanBoard({
   leads,
@@ -143,9 +174,13 @@ export function KanbanBoard({
   onBulkDelete,
   onBulkSuppress,
   onOpenConversation,
+  onOpenImporter,
   onRefresh,
+  initialViewMode = "table",
+  initialSelectedIds,
+  initialDraggedOverCol = null,
 }: KanbanBoardProps) {
-  // Filtros Elásticos
+  // Filtros elásticos
   const [searchTerm, setSearchTerm] = useState("");
   const [languageFilter, setLanguageFilter] = useState<string>("all");
   const [countryFilter, setCountryFilter] = useState<string>("all");
@@ -155,14 +190,27 @@ export function KanbanBoard({
   const [relevanceFilter, setRelevanceFilter] = useState<string>("all");
 
   // Opciones de vista: "table" | "compact" | "expanded"
-  const [viewMode, setViewMode] = useState<"compact" | "expanded" | "table">("table");
+  const [viewMode, setViewMode] = useState<"compact" | "expanded" | "table">(
+    initialViewMode
+  );
   const [currentPage, setCurrentPage] = useState(1);
 
+  // Límite visible por columna en el tablero (por defecto PAGE_SIZE = 50, ampliable con «Ver N más»)
+  const [columnLimits, setColumnLimits] = useState<Record<string, number>>({});
+
   // Selección masiva en vista tabla
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(
+    () => new Set(initialSelectedIds ?? [])
+  );
   const [isBulkEnrollOpen, setIsBulkEnrollOpen] = useState(false);
   const [bulkCadenceId, setBulkCadenceId] = useState<string>("");
   const [isBulkBusy, setIsBulkBusy] = useState(false);
+
+  // Menús flotantes de la barra masiva («Cambiar etapa» / «Asignar fuente»)
+  const [openBulkMenu, setOpenBulkMenu] = useState<"stage" | "source" | null>(
+    null
+  );
+  const bulkMenuContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Modal de envío a Brevo (Base Maestra)
   const [brevoTargetIds, setBrevoTargetIds] = useState<string[] | null>(null);
@@ -172,9 +220,32 @@ export function KanbanBoard({
   const [brevoError, setBrevoError] = useState<string | null>(null);
   const [brevoSyncing, setBrevoSyncing] = useState(false);
 
-  const [draggedOverCol, setDraggedOverCol] = useState<LeadStatus | null>(null);
+  const [draggedOverCol, setDraggedOverCol] = useState<LeadStatus | null>(
+    initialDraggedOverCol
+  );
   const [enrollModalLead, setEnrollModalLead] = useState<Lead | null>(null);
   const [selectedCadenceId, setSelectedCadenceId] = useState<string>("");
+
+  useEffect(() => {
+    if (!openBulkMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        bulkMenuContainerRef.current &&
+        !bulkMenuContainerRef.current.contains(e.target as Node)
+      ) {
+        setOpenBulkMenu(null);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenBulkMenu(null);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
+  }, [openBulkMenu]);
 
   const availableCountries = useMemo(() => {
     const set = new Set<string>();
@@ -192,7 +263,7 @@ export function KanbanBoard({
     return Array.from(set).sort();
   }, [leads]);
 
-  // Filtrado elástico reactivo
+  // Filtrado elástico reactivo (lógica intacta)
   const filteredLeads = useMemo(() => {
     return leads.filter((lead) => {
       if (languageFilter !== "all" && lead.preferred_language !== languageFilter) {
@@ -214,7 +285,10 @@ export function KanbanBoard({
         if (sourceFilter === "none" && lead.source_id) return false;
         if (sourceFilter !== "none" && lead.source_id !== sourceFilter) return false;
       }
-      if (relevanceFilter !== "all" && (lead.relevance_tier || "unscored") !== relevanceFilter) {
+      if (
+        relevanceFilter !== "all" &&
+        (lead.relevance_tier || "unscored") !== relevanceFilter
+      ) {
         return false;
       }
       if (sequenceFilter !== "all") {
@@ -254,8 +328,13 @@ export function KanbanBoard({
     searchTerm,
   ]);
 
-  // Resetear paginación al cambiar filtros
+  // Resetear paginación al cambiar filtros (no borra initialSelectedIds en el primer render si se pasó)
+  const isFirstFilterRun = useRef(true);
   useEffect(() => {
+    if (isFirstFilterRun.current) {
+      isFirstFilterRun.current = false;
+      return;
+    }
     setCurrentPage(1);
     setSelectedIds(new Set());
   }, [
@@ -275,7 +354,8 @@ export function KanbanBoard({
   }, [filteredLeads, currentPage]);
 
   const allOnPageSelected =
-    paginatedLeads.length > 0 && paginatedLeads.every((l) => selectedIds.has(l.id));
+    paginatedLeads.length > 0 &&
+    paginatedLeads.every((l) => selectedIds.has(l.id));
 
   const toggleSelectOne = (id: string) => {
     setSelectedIds((prev) => {
@@ -316,6 +396,7 @@ export function KanbanBoard({
 
   const handleBulkStatus = async (status: LeadStatus) => {
     if (!onBulkStatusChange || selectedIds.size === 0) return;
+    setOpenBulkMenu(null);
     setIsBulkBusy(true);
     try {
       await onBulkStatusChange(Array.from(selectedIds), status);
@@ -327,6 +408,7 @@ export function KanbanBoard({
 
   const handleBulkSource = async (sourceValue: string) => {
     if (!onBulkAssignSource || selectedIds.size === 0) return;
+    setOpenBulkMenu(null);
     setIsBulkBusy(true);
     try {
       await onBulkAssignSource(
@@ -359,7 +441,9 @@ export function KanbanBoard({
 
   const handleBulkDeleteAction = async () => {
     if (!onBulkDelete || selectedIds.size === 0) return;
-    if (!confirm(`¿Eliminar definitivamente ${selectedIds.size} contacto(s)?`)) return;
+    if (!confirm(`¿Eliminar definitivamente ${selectedIds.size} contacto(s)?`)) {
+      return;
+    }
     setIsBulkBusy(true);
     try {
       await onBulkDelete(Array.from(selectedIds));
@@ -396,16 +480,23 @@ export function KanbanBoard({
     setBrevoSyncing(true);
     setBrevoError(null);
     try {
-      const res = await syncLeadsToBrevo(brevoTargetIds, Number(selectedBrevoListId));
+      const res = await syncLeadsToBrevo(
+        brevoTargetIds,
+        Number(selectedBrevoListId)
+      );
       if (res.success) {
         alert(
-          `Brevo sincronizado: ${res.syncedCount} subidos a Base Maestra, ${res.skippedCount} omitidos por seguridad (rebotes/bajas/MX inválido)${res.failedCount > 0 ? `, ${res.failedCount} fallos` : ""}.`
+          `Brevo sincronizado: ${res.syncedCount} subidos a Base Maestra, ${res.skippedCount} omitidos por seguridad (rebotes/bajas/MX inválido)${
+            res.failedCount > 0 ? `, ${res.failedCount} fallos` : ""
+          }.`
         );
         setBrevoTargetIds(null);
         setSelectedIds(new Set());
         onRefresh();
       } else {
-        setBrevoError(res.errors.join(" | ") || "No se pudo sincronizar con Brevo.");
+        setBrevoError(
+          res.errors.join(" | ") || "No se pudo sincronizar con Brevo."
+        );
       }
     } finally {
       setBrevoSyncing(false);
@@ -419,15 +510,6 @@ export function KanbanBoard({
     setSelectedCadenceId("");
   };
 
-  const hasActiveFilters =
-    searchTerm !== "" ||
-    languageFilter !== "all" ||
-    countryFilter !== "all" ||
-    interestFilter !== "all" ||
-    sourceFilter !== "all" ||
-    relevanceFilter !== "all" ||
-    sequenceFilter !== "all";
-
   const clearFilters = () => {
     setSearchTerm("");
     setLanguageFilter("all");
@@ -438,787 +520,1000 @@ export function KanbanBoard({
     setSequenceFilter("all");
   };
 
+  const inSequenceCount = useMemo(
+    () => leads.filter((l) => l.status === "in_sequence").length,
+    [leads]
+  );
+  const repliedCount = useMemo(
+    () => leads.filter((l) => l.status === "replied").length,
+    [leads]
+  );
+
+  const headerSubtitle =
+    viewMode === "table"
+      ? "Seleccioná varios leads para inscribirlos, moverlos o exportarlos juntos."
+      : `${formatInt(inSequenceCount)} ${
+          inSequenceCount === 1 ? "lead" : "leads"
+        } en calentamiento y ${formatInt(repliedCount)} que ${
+          repliedCount === 1 ? "respondió" : "respondieron"
+        }. Arrastrá una tarjeta para cambiar su etapa.`;
+
+  const rangeStart =
+    filteredLeads.length === 0 ? 0 : (currentPage - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(currentPage * PAGE_SIZE, filteredLeads.length);
+  const paginationItems = useMemo(
+    () => buildPaginationItems(currentPage, totalPages),
+    [currentPage, totalPages]
+  );
+
   return (
-    <div className="flex flex-col h-full space-y-2.5 min-h-0">
-      {/* Barra de Filtros Elásticos & Herramientas */}
-      <div className="bg-white p-2.5 rounded-xl border border-slate-200 shadow-2xs space-y-2 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Input de Búsqueda rápida */}
-          <div className="relative flex-1 min-w-[220px] max-w-md">
-            <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Buscar email, @instagram, empresa, país o tags..."
+    <div className="max-w-[var(--content-max)] mx-auto flex flex-col gap-6">
+      {/* Encabezado */}
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-1.5">
+          <div className="type-overline text-ink-subtle">Prospección</div>
+          <h1 className="font-display text-[32px] leading-[38px] font-semibold tracking-[-0.025em] text-ink">
+            Pipeline
+          </h1>
+          <p className="text-[14px] leading-[20px] text-ink-muted">
+            {headerSubtitle}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {onOpenImporter && (
+            <Button
+              variant="secondary"
+              size="lg"
+              onClick={onOpenImporter}
+            >
+              <Upload
+                className="w-4 h-4 shrink-0"
+                strokeWidth={1.9}
+                aria-hidden="true"
+              />
+              Importar leads
+            </Button>
+          )}
+          <Button variant="primary" size="lg" onClick={onNewLead}>
+            <Plus
+              className="w-4 h-4 shrink-0"
+              strokeWidth={1.9}
+              aria-hidden="true"
+            />
+            Nuevo lead
+          </Button>
+        </div>
+      </header>
+
+      {/* Búsqueda y filtros (superficie sólida) */}
+      <Card
+        as="section"
+        aria-label="Búsqueda y filtros"
+        className="px-5 py-4 flex flex-col gap-4"
+      >
+        <div className="flex flex-wrap gap-3 items-center justify-between">
+          <label className="relative block flex-[1_1_360px] max-w-[560px]">
+            <span className="sr-only">Buscar leads</span>
+            <Search
+              className="w-4 h-4 text-ink-subtle absolute left-3 top-3 pointer-events-none"
+              strokeWidth={1.9}
+              aria-hidden="true"
+            />
+            <Field
+              type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+              placeholder="Buscar por correo, agencia, país o etiqueta"
+              className="pl-9"
             />
-          </div>
+          </label>
 
-          {/* Switch de Vistas */}
-          <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-xs">
-            <button
-              onClick={() => setViewMode("table")}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                viewMode === "table"
-                  ? "bg-white text-indigo-700 shadow-2xs font-bold"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-              title="Vista en tabla con selección y acciones masivas"
-            >
-              <TableIcon className="h-3.5 w-3.5" />
-              <span>Tabla Masiva</span>
-            </button>
-            <button
-              onClick={() => setViewMode("compact")}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                viewMode === "compact"
-                  ? "bg-white text-indigo-700 shadow-2xs font-bold"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-              title="Kanban compacto"
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              <span>Kanban</span>
-            </button>
-            <button
-              onClick={() => setViewMode("expanded")}
-              className={`flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
-                viewMode === "expanded"
-                  ? "bg-white text-indigo-700 shadow-2xs font-bold"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-              title="Kanban detallado"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Detallado</span>
-            </button>
-          </div>
-
-          <button
-            onClick={onNewLead}
-            className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs px-3 py-1.5 rounded-lg transition-all shadow-2xs cursor-pointer shrink-0"
-          >
-            <UserPlus className="h-3.5 w-3.5" />
-            <span>Nuevo Contacto</span>
-          </button>
+          <SegmentedControl<"table" | "compact" | "expanded">
+            ariaLabel="Vista"
+            value={viewMode}
+            onChange={(next) => setViewMode(next)}
+            options={[
+              { value: "table", label: "Tabla" },
+              { value: "compact", label: "Tablero" },
+              { value: "expanded", label: "Detallado" },
+            ]}
+          />
         </div>
 
-        {/* Fila de Filtros Elásticos Dinámicos */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100 text-xs">
-          <div className="flex items-center gap-1 text-slate-500 text-[11px] font-semibold mr-1">
-            <Filter className="h-3 w-3" />
-            <span>Filtros:</span>
-          </div>
-
-          {/* Filtro Fuente */}
-          <select
-            value={sourceFilter}
-            onChange={(e) => setSourceFilter(e.target.value)}
-            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-          >
-            <option value="all">Fuente: Todas</option>
-            {sources.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
-
-          {/* Filtro Afinidad */}
-          <select
-            value={relevanceFilter}
-            onChange={(e) => setRelevanceFilter(e.target.value)}
-            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-          >
-            <option value="all">Afinidad: Todas</option>
-            <option value="high">Alta (Latam)</option>
-            <option value="medium">Media</option>
-            <option value="low">Baja (Otras regiones)</option>
-            <option value="competitor">Posible DMC</option>
-            <option value="unscored">Sin evaluar</option>
-          </select>
-
-          {/* Filtro Idioma */}
-          <select
-            value={languageFilter}
-            onChange={(e) => setLanguageFilter(e.target.value)}
-            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-          >
-            <option value="all">Idioma: Todos</option>
-            <option value="en">Inglés (EN)</option>
-            <option value="es">Español (ES)</option>
-            <option value="pt">Portugués (PT)</option>
-            <option value="de">Alemán (DE)</option>
-            <option value="fr">Francés (FR)</option>
-          </select>
-
-          {/* Filtro País */}
-          <select
-            value={countryFilter}
-            onChange={(e) => setCountryFilter(e.target.value)}
-            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-          >
-            <option value="all">País: Todos</option>
-            {availableCountries.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-
-          {/* Filtro Interés */}
-          <select
-            value={interestFilter}
-            onChange={(e) => setInterestFilter(e.target.value)}
-            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-          >
-            <option value="all">Interés: Todos</option>
-            {availableInterests.map((i) => (
-              <option key={i} value={i}>
-                #{i}
-              </option>
-            ))}
-          </select>
-
-          {/* Filtro Secuencia */}
-          <select
-            value={sequenceFilter}
-            onChange={(e) => setSequenceFilter(e.target.value)}
-            className="text-[11px] font-medium text-slate-700 bg-slate-50 rounded-md border border-slate-200 px-2 py-1 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-          >
-            <option value="all">Secuencia: Todas</option>
-            <option value="none">Sin secuencia</option>
-            {cadences.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-
-          {hasActiveFilters && (
-            <button
-              onClick={clearFilters}
-              className="flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:text-rose-700 px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 transition-colors cursor-pointer"
+        <div className="flex flex-wrap gap-3 items-end">
+          <label className="flex flex-col gap-1 text-[12px] leading-[16px] font-semibold text-ink-muted">
+            <span>Fuente</span>
+            <Select
+              controlSize="sm"
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+              className="w-auto min-w-[96px]"
             >
-              <X className="h-3 w-3" />
-              <span>Limpiar</span>
-            </button>
-          )}
+              <option value="all">Todas</option>
+              {sources.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+              <option value="none">Sin fuente</option>
+            </Select>
+          </label>
 
-          <span className="ml-auto text-[11px] font-semibold text-slate-500">
-            Mostrando <strong className="text-slate-800">{filteredLeads.length}</strong> de{" "}
-            {leads.length}
+          <label className="flex flex-col gap-1 text-[12px] leading-[16px] font-semibold text-ink-muted">
+            <span>Afinidad</span>
+            <Select
+              controlSize="sm"
+              value={relevanceFilter}
+              onChange={(e) => setRelevanceFilter(e.target.value)}
+              className="w-auto min-w-[92px]"
+            >
+              <option value="all">Todas</option>
+              <option value="high">Alta</option>
+              <option value="medium">Media</option>
+              <option value="low">Baja</option>
+              <option value="competitor">Posible DMC</option>
+              <option value="unscored">Sin evaluar</option>
+            </Select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[12px] leading-[16px] font-semibold text-ink-muted">
+            <span>Idioma</span>
+            <Select
+              controlSize="sm"
+              value={languageFilter}
+              onChange={(e) => setLanguageFilter(e.target.value)}
+              className="w-auto min-w-[92px]"
+            >
+              <option value="all">Todos</option>
+              <option value="es">Español</option>
+              <option value="en">Inglés</option>
+              <option value="pt">Portugués</option>
+              <option value="de">Alemán</option>
+              <option value="fr">Francés</option>
+            </Select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[12px] leading-[16px] font-semibold text-ink-muted">
+            <span>País</span>
+            <Select
+              controlSize="sm"
+              value={countryFilter}
+              onChange={(e) => setCountryFilter(e.target.value)}
+              className="w-auto min-w-[92px]"
+            >
+              <option value="all">Todos</option>
+              {availableCountries.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </Select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[12px] leading-[16px] font-semibold text-ink-muted">
+            <span>Interés</span>
+            <Select
+              controlSize="sm"
+              value={interestFilter}
+              onChange={(e) => setInterestFilter(e.target.value)}
+              className="w-auto min-w-[92px]"
+            >
+              <option value="all">Todos</option>
+              {availableInterests.map((i) => (
+                <option key={i} value={i}>
+                  {i.charAt(0).toUpperCase() + i.slice(1)}
+                </option>
+              ))}
+            </Select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-[12px] leading-[16px] font-semibold text-ink-muted">
+            <span>Secuencia</span>
+            <Select
+              controlSize="sm"
+              value={sequenceFilter}
+              onChange={(e) => setSequenceFilter(e.target.value)}
+              className="w-auto min-w-[96px]"
+            >
+              <option value="all">Todas</option>
+              {cadences.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+              <option value="none">Sin secuencia</option>
+            </Select>
+          </label>
+
+          <Button variant="ghost" size="sm" onClick={clearFilters}>
+            Limpiar filtros
+          </Button>
+
+          <span className="ml-auto text-[13px] leading-[18px] text-ink-muted pb-1">
+            <strong className="tabular-nums text-ink font-bold">
+              {formatInt(filteredLeads.length)}
+            </strong>{" "}
+            {filteredLeads.length === 1 ? "lead" : "leads"}
           </span>
         </div>
-      </div>
+      </Card>
 
-      {/* Barra de Acciones Masivas (cuando hay filas seleccionadas en Tabla) */}
+      {/* Barra de acciones masivas en vidrio (único elemento de vidrio en Pipeline) */}
       {viewMode === "table" && selectedIds.size > 0 && (
-        <div className="bg-indigo-900 text-white px-4 py-2 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm shrink-0">
-          <div className="flex items-center gap-3">
-            <span className="font-bold">
-              {selectedIds.size} seleccionado{selectedIds.size !== 1 ? "s" : ""}
-            </span>
-            {selectedIds.size < filteredLeads.length && (
-              <button
-                onClick={selectAllFiltered}
-                className="underline text-indigo-200 hover:text-white text-[11px] cursor-pointer"
-              >
-                Seleccionar los {filteredLeads.length} filtrados
-              </button>
-            )}
-            <button
+        <GlassPanel
+          as="section"
+          variant="light"
+          radius="lg"
+          aria-label="Acciones sobre la selección"
+          className="px-4 py-3 flex flex-wrap items-center gap-3 relative z-20"
+        >
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Badge
+              tone="brand"
+              className="h-[26px] text-[13px] font-bold"
+            >
+              <span className="tabular-nums">{formatInt(selectedIds.size)}</span>{" "}
+              {selectedIds.size === 1 ? "seleccionado" : "seleccionados"}
+            </Badge>
+
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={() => setSelectedIds(new Set())}
-              className="text-indigo-200 hover:text-white text-[11px] cursor-pointer"
             >
               Deseleccionar
-            </button>
+            </Button>
+
+            {allOnPageSelected && selectedIds.size < filteredLeads.length && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={selectAllFiltered}
+              >
+                Seleccionar los {formatInt(filteredLeads.length)}
+              </Button>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {cadences.length > 0 && (
-              <button
+          <div
+            ref={bulkMenuContainerRef}
+            className="flex flex-wrap items-center gap-2 ml-auto"
+          >
+            {cadences.length > 0 && onBulkEnroll && (
+              <Button
+                variant="primary"
+                size="sm"
                 disabled={isBulkBusy}
                 onClick={() => {
                   setBulkCadenceId(cadences[0]?.id || "");
                   setIsBulkEnrollOpen(true);
                 }}
-                className="flex items-center gap-1.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold px-3 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
               >
-                <Workflow className="h-3.5 w-3.5" />
-                <span>Inscribir en Secuencia</span>
-              </button>
+                Inscribir en cadencia
+              </Button>
             )}
 
-            <select
-              disabled={isBulkBusy}
-              defaultValue=""
-              onChange={(e) => {
-                if (e.target.value) {
-                  handleBulkStatus(e.target.value as LeadStatus);
-                  e.target.value = "";
-                }
-              }}
-              className="bg-indigo-800 border border-indigo-700 text-white rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer"
-            >
-              <option value="" disabled>
-                Cambiar Estado...
-              </option>
-              <option value="new">Sin Iniciar</option>
-              <option value="replied">Respondió</option>
-              <option value="assigned_to_sales">Derivado Comercial</option>
-              <option value="added_to_master">En Base Maestra (Brevo)</option>
-              <option value="unresponsive">Sin Respuesta</option>
-            </select>
-
-            {sources.length > 0 && (
-              <select
-                disabled={isBulkBusy}
-                defaultValue=""
-                onChange={(e) => {
-                  if (e.target.value) {
-                    handleBulkSource(e.target.value);
-                    e.target.value = "";
+            {onBulkStatusChange && (
+              <div className="relative">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={isBulkBusy}
+                  aria-expanded={openBulkMenu === "stage"}
+                  onClick={() =>
+                    setOpenBulkMenu((prev) => (prev === "stage" ? null : "stage"))
                   }
-                }}
-                className="bg-indigo-800 border border-indigo-700 text-white rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer"
-              >
-                <option value="" disabled>
-                  Asignar Base...
-                </option>
-                <option value="__none__">(Sin base / Global)</option>
-                {sources.map((src) => (
-                  <option key={src.id} value={src.id}>
-                    {src.name}
-                  </option>
-                ))}
-              </select>
+                >
+                  Cambiar etapa
+                </Button>
+                {openBulkMenu === "stage" && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 top-10 z-30 w-52 p-1.5 rounded-md bg-surface border border-border shadow-md flex flex-col gap-0.5 text-[13px] leading-[18px]"
+                  >
+                    {COLUMNS.map((col) => (
+                      <button
+                        key={col.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleBulkStatus(col.id)}
+                        className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-sm text-left text-ink hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${col.dotClass}`}
+                        />
+                        <span>{col.title}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
 
-            <button
+            {sources.length > 0 && onBulkAssignSource && (
+              <div className="relative">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={isBulkBusy}
+                  aria-expanded={openBulkMenu === "source"}
+                  onClick={() =>
+                    setOpenBulkMenu((prev) =>
+                      prev === "source" ? null : "source"
+                    )
+                  }
+                >
+                  Asignar fuente
+                </Button>
+                {openBulkMenu === "source" && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 top-10 z-30 w-56 p-1.5 rounded-md bg-surface border border-border shadow-md flex flex-col gap-0.5 text-[13px] leading-[18px] max-h-64 overflow-y-auto"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleBulkSource("__none__")}
+                      className="w-full px-2.5 py-1.5 rounded-sm text-left text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    >
+                      Sin fuente asignada
+                    </button>
+                    {sources.map((src) => (
+                      <button
+                        key={src.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleBulkSource(src.id)}
+                        className="w-full px-2.5 py-1.5 rounded-sm text-left text-ink hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                      >
+                        {src.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <Button
+              variant="secondary"
+              size="sm"
               disabled={isBulkBusy}
               onClick={() => openBrevoModal(Array.from(selectedIds))}
-              className="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-3 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-              title="Subir contactos pulidos a tu lista maestra en Brevo"
             >
-              <Send className="h-3.5 w-3.5" />
-              <span>Subir a Brevo</span>
-            </button>
+              Enviar a Brevo
+            </Button>
 
-            <button
-              disabled={isBulkBusy}
-              onClick={() => handleBulkSuppressAction("manual_block")}
-              className="flex items-center gap-1 bg-rose-600 hover:bg-rose-700 text-white font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-              title="Agregar a lista de supresión para no volver a contactar"
-            >
-              <Ban className="h-3.5 w-3.5" />
-              <span>Blacklist</span>
-            </button>
+            {onBulkSuppress && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={isBulkBusy}
+                onClick={() => handleBulkSuppressAction("manual_block")}
+                className="text-danger-fg hover:bg-danger-bg"
+              >
+                Suprimir
+              </Button>
+            )}
 
-            <button
-              disabled={isBulkBusy}
-              onClick={handleBulkDeleteAction}
-              className="flex items-center gap-1 bg-slate-700 hover:bg-slate-600 text-white font-semibold px-2.5 py-1 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Eliminar</span>
-            </button>
+            {onBulkDelete && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={isBulkBusy}
+                onClick={handleBulkDeleteAction}
+                className="text-danger-fg hover:bg-danger-bg"
+              >
+                Eliminar
+              </Button>
+            )}
           </div>
-        </div>
+        </GlassPanel>
       )}
 
       {/* VISTAS PRINCIPALES */}
       {viewMode !== "table" ? (
-        <div className="flex-1 min-h-0 overflow-x-auto pb-2">
-          <div className="flex h-full gap-2.5 min-w-[1200px]">
+        <section
+          aria-label="Tablero de leads por etapa"
+          className="-mx-2 px-2 pb-4 overflow-x-auto"
+        >
+          <div className="flex gap-4 items-start min-w-min">
             {COLUMNS.map((col) => {
               const colLeads = filteredLeads.filter((l) => l.status === col.id);
               const isOver = draggedOverCol === col.id;
+              const visibleLimit = columnLimits[col.id] ?? PAGE_SIZE;
+              const visibleLeads = colLeads.slice(0, visibleLimit);
+              const remainingCount = colLeads.length - visibleLeads.length;
 
               return (
-                <div
+                <section
                   key={col.id}
+                  aria-label={col.title}
                   onDragOver={(e) => {
                     e.preventDefault();
-                    setDraggedOverCol(col.id);
+                    if (draggedOverCol !== col.id) {
+                      setDraggedOverCol(col.id);
+                    }
                   }}
-                  onDragLeave={() => setDraggedOverCol(null)}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setDraggedOverCol(null);
+                    }
+                  }}
                   onDrop={(e) => {
                     e.preventDefault();
                     setDraggedOverCol(null);
-                    const leadId = e.dataTransfer.getData("leadId");
+                    const leadId =
+                      e.dataTransfer.getData("leadId") ||
+                      e.dataTransfer.getData("text/plain");
                     if (leadId) onStatusChange(leadId, col.id);
                   }}
-                  className={`flex-1 flex flex-col rounded-xl border bg-slate-100/70 transition-colors min-w-[205px] ${
-                    isOver ? "border-indigo-500 bg-indigo-50/40" : "border-slate-200/80"
-                  }`}
+                  className={cn(
+                    "w-[296px] shrink-0 flex flex-col gap-3 p-3 rounded-xl border border-border transition-colors duration-150",
+                    isOver ? "pipeline-column-drop" : "pipeline-column"
+                  )}
                 >
-                  <div
-                    className={`p-2.5 bg-white rounded-t-xl border-b-2 ${col.headerBorder} flex items-center justify-between shrink-0`}
-                  >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      {col.icon}
-                      <div className="truncate">
-                        <h3 className="text-xs font-bold leading-tight truncate">{col.title}</h3>
-                        <p className="text-[10px] text-slate-500 truncate">{col.subtitle}</p>
+                  {/* Encabezado de columna */}
+                  <header className="flex items-center justify-between gap-2 py-0.5 px-1 shrink-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`w-[10px] h-[10px] rounded-full shrink-0 ${col.dotClass}`}
+                      />
+                      <div className="min-w-0">
+                        <h2 className="font-display text-[16px] leading-[22px] font-semibold text-ink truncate">
+                          {col.title}
+                        </h2>
+                        <div className="text-[12px] leading-[16px] text-ink-muted truncate">
+                          {col.subtitle}
+                        </div>
                       </div>
                     </div>
-                    <span
-                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full shrink-0 ${col.badgeBg}`}
-                    >
-                      {colLeads.length}
-                    </span>
-                  </div>
 
-                  <div className="flex-1 overflow-y-auto p-2 space-y-2 scrollbar-thin">
-                    {colLeads.length === 0 ? (
-                      <div className="h-24 flex items-center justify-center text-[11px] text-slate-400 text-center px-3 border border-dashed border-slate-200 rounded-lg">
-                        Sin contactos en esta etapa
+                    <span className="inline-flex items-center justify-center min-w-[24px] h-[22px] px-2 rounded-full bg-surface border border-border text-[12px] leading-[16px] font-bold text-ink tabular-nums shrink-0">
+                      {formatInt(colLeads.length)}
+                    </span>
+                  </header>
+
+                  {/* Lista desplazable de tarjetas */}
+                  <div className="flex flex-col gap-3 max-h-[calc(100vh-410px)] overflow-y-auto pr-0.5">
+                    {/* Zona de suelta resaltada durante el arrastre */}
+                    {isOver && (
+                      <div className="border-2 border-dashed border-olive rounded-md py-[18px] px-3 text-center text-[13px] leading-[18px] font-semibold text-brand-ink shrink-0">
+                        {col.dropLabel}
+                      </div>
+                    )}
+
+                    {/* Tarjetas de la columna */}
+                    {colLeads.length === 0 && !isOver ? (
+                      <div className="py-8 px-3 rounded-md border border-dashed border-border text-center text-[12px] leading-[16px] text-ink-subtle">
+                        Sin leads en esta etapa
                       </div>
                     ) : (
-                      colLeads.slice(0, 100).map((lead) => (
-                        <div key={lead.id} className="relative">
-                          <LeadCard
-                            lead={lead}
-                            isCompact={viewMode === "compact"}
-                            onEdit={onEdit}
-                            onDelete={onDelete}
-                            onAdvanceStep={onAdvanceStep}
-                          />
-
-                          {col.id === "new" && !lead.enrollment && cadences.length > 0 && (
-                            <button
-                              onClick={() => {
-                                setEnrollModalLead(lead);
-                                setSelectedCadenceId(cadences[0]?.id || "");
-                              }}
-                              className="mt-1 w-full flex items-center justify-center gap-1 py-1 text-[10px] font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded border border-indigo-200 transition-colors cursor-pointer"
-                            >
-                              <Workflow className="h-3 w-3" />
-                              <span>Iniciar Secuencia</span>
-                            </button>
-                          )}
-                        </div>
+                      visibleLeads.map((lead) => (
+                        <LeadCard
+                          key={lead.id}
+                          lead={lead}
+                          isCompact={viewMode === "compact"}
+                          onEdit={onEdit}
+                          onDelete={onDelete}
+                          onAdvanceStep={onAdvanceStep}
+                          onStatusChange={onStatusChange}
+                          onOpenConversation={onOpenConversation}
+                          onEnrollClick={
+                            cadences.length > 0 && onEnrollInSequence
+                              ? (targetLead) => {
+                                  setEnrollModalLead(targetLead);
+                                  setSelectedCadenceId(cadences[0]?.id || "");
+                                }
+                              : undefined
+                          }
+                        />
                       ))
                     )}
+
+                    {/* Pie «Ver N más» cuando supera PAGE_SIZE */}
+                    {remainingCount > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="self-center shrink-0"
+                        onClick={() =>
+                          setColumnLimits((prev) => ({
+                            ...prev,
+                            [col.id]: visibleLimit + PAGE_SIZE,
+                          }))
+                        }
+                      >
+                        Ver {formatInt(remainingCount)} más
+                      </Button>
+                    )}
                   </div>
-                </div>
+                </section>
               );
             })}
           </div>
-        </div>
+        </section>
       ) : (
-        /* VISTA TABLA PAGINADA CON ACCIONES MASIVAS */
-        <div className="flex-1 min-h-0 bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
-          <div className="overflow-x-auto overflow-y-auto flex-1 scrollbar-thin">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50 font-semibold text-slate-700 sticky top-0 z-10">
-                <tr>
-                  <th className="px-3 py-2.5 w-8">
-                    <input
-                      type="checkbox"
-                      checked={allOnPageSelected}
-                      onChange={toggleSelectPage}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                    />
-                  </th>
-                  <th className="px-3 py-2.5">Email & Validación</th>
-                  <th className="px-3 py-2.5">Agencia / @IG</th>
-                  <th className="px-3 py-2.5">País / Idioma</th>
-                  <th className="px-3 py-2.5">Afinidad</th>
-                  <th className="px-3 py-2.5">Fuente</th>
-                  <th className="px-3 py-2.5">Estado</th>
-                  <th className="px-3 py-2.5">Secuencia</th>
-                  <th className="px-3 py-2.5 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700">
-                {paginatedLeads.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
-                      No hay contactos que coincidan con los filtros actuales.
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedLeads.map((lead) => {
-                    const rel = RELEVANCE_STYLES[lead.relevance_tier || "unscored"];
-                    const isSelected = selectedIds.has(lead.id);
-                    return (
-                      <tr
-                        key={lead.id}
-                        className={`transition-colors ${
-                          isSelected ? "bg-indigo-50/50" : "hover:bg-slate-50/80"
-                        }`}
-                      >
-                        <td className="px-3 py-2">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => toggleSelectOne(lead.id)}
-                            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer"
-                          />
-                        </td>
-                        <td className="px-3 py-2">
-                          <div className="flex items-center gap-1.5">
-                            {lead.validation_status === "valid_mx" ? (
-                              <span title="MX Válido">
-                                <ShieldCheck className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-                              </span>
-                            ) : lead.validation_status === "invalid_mx" ||
-                              lead.validation_status === "suppressed" ? (
-                              <span title={`Estado: ${lead.validation_status}`}>
-                                <ShieldAlert className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                              </span>
-                            ) : null}
-                            <span className="font-mono font-medium text-slate-900">
-                              {lead.email}
-                            </span>
-                          </div>
-                          {(lead.first_name || lead.last_name) && (
-                            <div className="text-[10px] text-slate-500">
-                              {`${lead.first_name} ${lead.last_name || ""}`.trim()}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          <div className="font-medium text-slate-800">
-                            {lead.company?.name || "—"}
-                          </div>
-                          {lead.instagram_handle && (
-                            <a
-                              href={`https://instagram.com/${lead.instagram_handle}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-[10px] text-indigo-600 hover:underline"
-                            >
-                              @{lead.instagram_handle}
-                            </a>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          <span>{lead.company?.country || "—"}</span>
-                          <span className="ml-1.5 font-bold text-[10px] uppercase bg-slate-100 px-1.5 py-0.5 rounded">
-                            {lead.preferred_language}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2">
-                          <span
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${rel.cls}`}
-                            title={lead.relevance_reason || ""}
-                          >
-                            {rel.label}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 text-[11px] text-slate-600">
-                          <div>{lead.source?.name || "—"}</div>
-                          {lead.import_batch?.name && (
-                            <div className="text-[10px] text-slate-400 truncate max-w-[120px]">
-                              {lead.import_batch.name}
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3 py-2">
-                          <select
-                            value={lead.status}
-                            onChange={(e) =>
-                              onStatusChange(lead.id, e.target.value as LeadStatus)
-                            }
-                            className="text-[11px] font-medium bg-slate-50 border border-slate-200 rounded px-1.5 py-0.5 cursor-pointer"
-                          >
-                            <option value="new">Sin Iniciar</option>
-                            <option value="in_sequence">En Calentamiento</option>
-                            <option value="replied">Respondió</option>
-                            <option value="assigned_to_sales">Derivado Comercial</option>
-                            <option value="added_to_master">En Base Maestra</option>
-                            <option value="unresponsive">Sin Respuesta</option>
-                            <option value="bounced">Rebotado</option>
-                            <option value="unsubscribed">Baja</option>
-                          </select>
-                        </td>
-                        <td className="px-3 py-2">
-                          {lead.enrollment ? (
-                            <div className="flex items-center gap-1.5 text-[11px] text-amber-900 font-medium">
-                              <span className="truncate max-w-[110px]">
-                                {lead.enrollment.cadence_name}
-                              </span>
-                              <span className="bg-amber-100 text-amber-900 px-1 rounded text-[10px] font-bold">
-                                {lead.enrollment.current_step_order}/
-                                {lead.enrollment.total_steps}
-                              </span>
-                            </div>
-                          ) : (
-                            <span className="text-slate-400 text-[11px]">Sin asignar</span>
-                          )}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            {onOpenConversation &&
-                              ["replied", "assigned_to_sales", "added_to_master"].includes(
-                                lead.status
-                              ) && (
-                                <button
-                                  onClick={() => onOpenConversation(lead.id)}
-                                  className="text-blue-600 hover:text-blue-800 p-1 cursor-pointer"
-                                  title="Ver conversación completa y reenviar a Comercial"
-                                >
-                                  <MessageSquare className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            {lead.brevo_synced_at ? (
-                              <span
-                                className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded"
-                                title={`Sincronizado con Brevo el ${new Date(lead.brevo_synced_at).toLocaleDateString()}`}
-                              >
-                                Brevo ✓
-                              </span>
-                            ) : (
-                              <button
-                                onClick={() => openBrevoModal([lead.id])}
-                                className="text-slate-400 hover:text-emerald-600 p-1 cursor-pointer"
-                                title="Subir a Base Maestra (Brevo)"
-                              >
-                                <Send className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                            <button
-                              onClick={() => onEdit(lead)}
-                              className="text-slate-400 hover:text-indigo-600 p-1 cursor-pointer"
-                              title="Editar"
-                            >
-                              <Edit2 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() => onDelete(lead.id)}
-                              className="text-slate-400 hover:text-rose-600 p-1 cursor-pointer"
-                              title="Eliminar"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+        /* VISTA TABLA CON SELECCIÓN */
+        <Card
+          as="section"
+          aria-label="Listado de leads"
+          className="overflow-hidden"
+        >
+          <DataTable className="min-w-[920px]">
+            <DataTableHead>
+              <tr>
+                <DataTableHeaderCell className="w-[44px]">
+                  <input
+                    type="checkbox"
+                    aria-label="Seleccionar todos"
+                    checked={allOnPageSelected}
+                    onChange={toggleSelectPage}
+                    className="manual-step-checkbox focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  />
+                </DataTableHeaderCell>
+                <DataTableHeaderCell>Contacto</DataTableHeaderCell>
+                <DataTableHeaderCell>Agencia</DataTableHeaderCell>
+                <DataTableHeaderCell>Etapa</DataTableHeaderCell>
+                <DataTableHeaderCell>Afinidad</DataTableHeaderCell>
+                <DataTableHeaderCell>Cadencia</DataTableHeaderCell>
+                <DataTableHeaderCell>Próximo envío</DataTableHeaderCell>
+                <DataTableHeaderCell>Idioma</DataTableHeaderCell>
+              </tr>
+            </DataTableHead>
 
-          {/* Footer de Paginación */}
-          <div className="border-t border-slate-200 bg-slate-50 px-4 py-2 flex items-center justify-between text-xs text-slate-600 shrink-0">
+            <DataTableBody>
+              {paginatedLeads.length === 0 ? (
+                <DataTableRow>
+                  <DataTableCell
+                    colSpan={8}
+                    className="py-12 text-center text-[13px] leading-[18px] text-ink-muted"
+                  >
+                    No hay leads que coincidan con los filtros actuales.
+                  </DataTableCell>
+                </DataTableRow>
+              ) : (
+                paginatedLeads.map((lead) => {
+                  const isSelected = selectedIds.has(lead.id);
+                  const fullName =
+                    [lead.first_name, lead.last_name]
+                      .filter(Boolean)
+                      .join(" ")
+                      .trim() || "—";
+                  const statusCfg =
+                    STATUS_BADGE_CONFIG[lead.status] || STATUS_BADGE_CONFIG.new;
+                  const relevanceCfg =
+                    RELEVANCE_BADGE_CONFIG[lead.relevance_tier || "unscored"];
+                  const langCode = (lead.preferred_language || "en").toUpperCase();
+
+                  return (
+                    <DataTableRow
+                      key={lead.id}
+                      className={
+                        isSelected ? "bg-brand-soft hover:bg-brand-soft" : ""
+                      }
+                    >
+                      <DataTableCell className="w-[44px]">
+                        <input
+                          type="checkbox"
+                          aria-label={`Seleccionar a ${
+                            fullName !== "—" ? fullName : lead.email
+                          }`}
+                          checked={isSelected}
+                          onChange={() => toggleSelectOne(lead.id)}
+                          className="manual-step-checkbox focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        />
+                      </DataTableCell>
+
+                      {/* Contacto */}
+                      <DataTableCell>
+                        <button
+                          type="button"
+                          onClick={() => onEdit(lead)}
+                          className="font-bold text-ink hover:text-brand-ink hover:underline text-left cursor-pointer rounded-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        >
+                          {fullName}
+                        </button>
+                        <div className="text-[12px] leading-[16px] text-ink-subtle">
+                          {lead.email}
+                        </div>
+                      </DataTableCell>
+
+                      {/* Agencia */}
+                      <DataTableCell>
+                        <div className="text-ink">
+                          {lead.company?.name || "—"}
+                        </div>
+                        {lead.company?.country && (
+                          <div className="text-[12px] leading-[16px] text-ink-muted">
+                            {lead.company.country}
+                          </div>
+                        )}
+                      </DataTableCell>
+
+                      {/* Etapa */}
+                      <DataTableCell>
+                        {lead.status === "replied" && onOpenConversation ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenConversation(lead.id)}
+                            title="Abrir conversación"
+                            className="cursor-pointer rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                          >
+                            <Badge tone={statusCfg.tone}>{statusCfg.label}</Badge>
+                          </button>
+                        ) : (
+                          <Badge tone={statusCfg.tone}>{statusCfg.label}</Badge>
+                        )}
+                      </DataTableCell>
+
+                      {/* Afinidad */}
+                      <DataTableCell>
+                        {relevanceCfg ? (
+                          <Badge
+                            tone={relevanceCfg.tone}
+                            title={lead.relevance_reason || undefined}
+                          >
+                            {relevanceCfg.tableLabel}
+                          </Badge>
+                        ) : (
+                          <span className="text-ink-subtle">—</span>
+                        )}
+                      </DataTableCell>
+
+                      {/* Cadencia */}
+                      <DataTableCell>
+                        {lead.enrollment ? (
+                          <div className="flex flex-col gap-1.5 min-w-[120px]">
+                            <span className="text-[12px] leading-[16px] tabular-nums text-ink">
+                              Paso{" "}
+                              <strong className="font-bold">
+                                {formatInt(lead.enrollment.current_step_order)} de{" "}
+                                {formatInt(lead.enrollment.total_steps)}
+                              </strong>
+                            </span>
+                            <ProgressBar
+                              value={lead.enrollment.current_step_order}
+                              max={lead.enrollment.total_steps}
+                              label="Avance de la secuencia"
+                              tone="olive"
+                              className="h-[6px]"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-ink-subtle">Sin secuencia</span>
+                        )}
+                      </DataTableCell>
+
+                      {/* Próximo envío */}
+                      <DataTableCell>
+                        {lead.status === "in_sequence" &&
+                        lead.enrollment?.next_run_at ? (
+                          <strong className="tabular-nums font-bold text-ink">
+                            {formatNextSendLabel(lead.enrollment.next_run_at)}
+                          </strong>
+                        ) : (
+                          <span className="text-ink-subtle">—</span>
+                        )}
+                      </DataTableCell>
+
+                      {/* Idioma */}
+                      <DataTableCell>
+                        <span className="pipeline-chip">{langCode}</span>
+                      </DataTableCell>
+                    </DataTableRow>
+                  );
+                })
+              )}
+            </DataTableBody>
+          </DataTable>
+
+          {/* Pie de paginación */}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-t border-border bg-surface-muted text-[13px] leading-[18px] text-ink-muted">
             <span>
-              Página <strong>{currentPage}</strong> de <strong>{totalPages}</strong> (
-              {filteredLeads.length} contactos)
+              Mostrando{" "}
+              <strong className="tabular-nums text-ink font-semibold">
+                {filteredLeads.length === 0
+                  ? "0"
+                  : `${formatInt(rangeStart)}–${formatInt(rangeEnd)}`}
+              </strong>{" "}
+              de{" "}
+              <strong className="tabular-nums text-ink font-semibold">
+                {formatInt(filteredLeads.length)}
+              </strong>{" "}
+              {filteredLeads.length === 1 ? "lead" : "leads"}
             </span>
-            <div className="flex items-center gap-1.5">
+
+            <nav aria-label="Paginación" className="flex items-center gap-1">
               <button
+                type="button"
+                aria-label="Página anterior"
                 disabled={currentPage <= 1}
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                className="flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                className="inline-flex items-center justify-center min-w-[32px] h-[var(--control-sm)] px-2 rounded-sm border border-transparent text-ink-muted font-semibold hover:bg-surface cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                <span>Anterior</span>
+                ‹
               </button>
+
+              {paginationItems.map((item, idx) =>
+                item === "ellipsis" ? (
+                  <span key={`el-${idx}`} className="px-1 text-ink-muted">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    aria-current={item === currentPage ? "page" : undefined}
+                    onClick={() => setCurrentPage(item)}
+                    className={cn(
+                      "inline-flex items-center justify-center min-w-[32px] h-[var(--control-sm)] px-2 rounded-sm text-[13px] font-semibold tabular-nums cursor-pointer transition-colors duration-150",
+                      "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring",
+                      item === currentPage
+                        ? "bg-brand text-on-brand border border-olive"
+                        : "border border-transparent text-ink-muted hover:bg-surface"
+                    )}
+                  >
+                    {formatInt(item)}
+                  </button>
+                )
+              )}
+
               <button
+                type="button"
+                aria-label="Página siguiente"
                 disabled={currentPage >= totalPages}
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                className="flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                onClick={() =>
+                  setCurrentPage((p) => Math.min(totalPages, p + 1))
+                }
+                className="inline-flex items-center justify-center min-w-[32px] h-[var(--control-sm)] px-2 rounded-sm border border-transparent text-ink-muted font-semibold hover:bg-surface cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
-                <span>Siguiente</span>
-                <ChevronRight className="h-3.5 w-3.5" />
+                ›
               </button>
-            </div>
+            </nav>
           </div>
-        </div>
+        </Card>
       )}
 
-      {/* Modal: Inscribir Lead Individual en Secuencia */}
+      {/* Modal: Inscribir lead individual en cadencia */}
       {enrollModalLead && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Workflow className="h-4 w-4 text-indigo-600" />
-                Iniciar Secuencia de Contacto
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-enroll-single"
+          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
+        >
+          <Card
+            as="div"
+            className="w-full max-w-md rounded-xl shadow-lg p-6 flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3
+                id="modal-enroll-single"
+                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
+              >
+                Inscribir en cadencia
               </h3>
               <button
+                type="button"
+                aria-label="Cerrar ventana"
                 onClick={() => setEnrollModalLead(null)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="w-8 h-8 rounded-sm flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
-                <X className="h-4 w-4" />
+                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
               </button>
             </div>
 
-            <p className="text-xs text-slate-600">
-              Inscribir a <strong className="text-slate-900">{enrollModalLead.email}</strong> en un
-              flujo de calentamiento:
+            <p className="text-[14px] leading-[20px] text-ink-muted">
+              Vas a inscribir a{" "}
+              <strong className="font-semibold text-ink">
+                {[enrollModalLead.first_name, enrollModalLead.last_name]
+                  .filter(Boolean)
+                  .join(" ")
+                  .trim() || enrollModalLead.email}
+              </strong>{" "}
+              desde el paso 1 respetando tu ventana horaria y cupo diario.
             </p>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Selecciona la secuencia:
-              </label>
-              <select
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px]">
+              <span className="font-semibold text-ink">Cadencia</span>
+              <Select
                 value={selectedCadenceId}
                 onChange={(e) => setSelectedCadenceId(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
               >
                 {cadences.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.steps?.length || 0} pasos)
                   </option>
                 ))}
-              </select>
-            </div>
+              </Select>
+            </label>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 text-xs">
-              <button
-                type="button"
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="secondary"
                 onClick={() => setEnrollModalLead(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer"
               >
                 Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleEnrollSubmit}
-                className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer"
-              >
-                Comenzar desde Paso 1
-              </button>
+              </Button>
+              <Button variant="primary" onClick={handleEnrollSubmit}>
+                Inscribir en cadencia
+              </Button>
             </div>
-          </div>
+          </Card>
         </div>
       )}
 
-      {/* Modal: Inscripción Masiva en Secuencia */}
+      {/* Modal: Inscripción masiva en cadencia */}
       {isBulkEnrollOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Workflow className="h-4 w-4 text-amber-600" />
-                Inscripción Masiva ({selectedIds.size} contactos)
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-enroll-bulk"
+          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
+        >
+          <Card
+            as="div"
+            className="w-full max-w-md rounded-xl shadow-lg p-6 flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3
+                id="modal-enroll-bulk"
+                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
+              >
+                Inscribir {formatInt(selectedIds.size)}{" "}
+                {selectedIds.size === 1 ? "lead" : "leads"}
               </h3>
               <button
+                type="button"
+                aria-label="Cerrar ventana"
                 onClick={() => setIsBulkEnrollOpen(false)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="w-8 h-8 rounded-sm flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
-                <X className="h-4 w-4" />
+                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
               </button>
             </div>
 
-            <p className="text-xs text-slate-600">
-              Los contactos con estado <em>Rebotado</em>, <em>Baja</em>, <em>Respondió</em> o{" "}
-              <em>MX Inválido</em> se omitirán automáticamente para proteger tu dominio.
+            <p className="text-[13px] leading-[18px] text-ink-muted">
+              Los contactos rebotados, dados de baja, con correo sin MX válido o que
+              ya respondieron se omiten solos para cuidar el dominio.
             </p>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                Selecciona la secuencia de calentamiento:
-              </label>
-              <select
+            <label className="flex flex-col gap-1.5 text-[13px] leading-[18px]">
+              <span className="font-semibold text-ink">
+                Cadencia de calentamiento
+              </span>
+              <Select
                 value={bulkCadenceId}
                 onChange={(e) => setBulkCadenceId(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
               >
                 {cadences.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.steps?.length || 0} pasos)
                   </option>
                 ))}
-              </select>
-            </div>
+              </Select>
+            </label>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 text-xs">
-              <button
-                type="button"
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="secondary"
+                disabled={isBulkBusy}
                 onClick={() => setIsBulkEnrollOpen(false)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer"
               >
                 Cancelar
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="primary"
                 disabled={isBulkBusy}
                 onClick={handleBulkEnrollConfirm}
-                className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer disabled:opacity-50"
               >
-                {isBulkBusy ? "Inscribiendo..." : `Inscribir ${selectedIds.size} contactos`}
-              </button>
+                {isBulkBusy
+                  ? "Inscribiendo…"
+                  : `Inscribir ${formatInt(selectedIds.size)} ${
+                      selectedIds.size === 1 ? "lead" : "leads"
+                    }`}
+              </Button>
             </div>
-          </div>
+          </Card>
         </div>
       )}
 
-      {/* Modal: Subir Contactos Pulidos a Brevo (Base Maestra) */}
+      {/* Modal: Enviar contactos a Brevo */}
       {brevoTargetIds && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Send className="h-4 w-4 text-emerald-600" />
-                Subir a Base Maestra en Brevo ({brevoTargetIds.length})
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-brevo"
+          className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4"
+        >
+          <Card
+            as="div"
+            className="w-full max-w-md rounded-xl shadow-lg p-6 flex flex-col gap-4"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3
+                id="modal-brevo"
+                className="font-display text-[20px] leading-[28px] font-semibold text-ink"
+              >
+                Enviar a Brevo ({formatInt(brevoTargetIds.length)})
               </h3>
               <button
+                type="button"
+                aria-label="Cerrar ventana"
                 onClick={() => setBrevoTargetIds(null)}
-                className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="w-8 h-8 rounded-sm flex items-center justify-center text-ink-muted hover:bg-surface-muted cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
               >
-                <X className="h-4 w-4" />
+                <X className="w-4 h-4" strokeWidth={1.9} aria-hidden="true" />
               </button>
             </div>
 
-            <p className="text-xs text-slate-600">
-              Solo se enviarán contactos limpios (se bloquean automáticamente rebotes, bajas, MX inválidos y blacklist) y se marcarán como <strong>En Base Maestra</strong>.
+            <p className="text-[13px] leading-[18px] text-ink-muted">
+              Se enviarán únicamente contactos limpios (excluyendo bajas, rebotes,
+              MX inválidos y suprimidos) y pasarán a «En base maestra».
             </p>
 
             {brevoLoadingLists ? (
-              <div className="flex items-center gap-2 py-4 text-xs text-slate-500">
-                <Loader2 className="h-4 w-4 animate-spin text-emerald-600" />
-                <span>Cargando listas desde tu cuenta de Brevo...</span>
+              <div className="flex items-center gap-2 py-4 text-[13px] leading-[18px] text-ink-muted">
+                <Loader2
+                  className="w-4 h-4 animate-spin text-brand-ink"
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                />
+                <span>Cargando listas desde Brevo…</span>
               </div>
             ) : brevoError ? (
-              <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800">
-                {brevoError}
+              <div className="p-3 rounded-md bg-danger-bg text-danger-fg text-[13px] leading-[18px] flex items-center gap-2">
+                <AlertTriangle
+                  className="w-4 h-4 shrink-0"
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                />
+                <span>{brevoError}</span>
               </div>
             ) : (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Lista destino en Brevo:
-                </label>
-                <select
+              <label className="flex flex-col gap-1.5 text-[13px] leading-[18px]">
+                <span className="font-semibold text-ink">
+                  Lista destino en Brevo
+                </span>
+                <Select
                   value={selectedBrevoListId}
-                  onChange={(e) => setSelectedBrevoListId(Number(e.target.value))}
-                  className="w-full rounded-lg border border-slate-200 p-2 text-xs focus:outline-none focus:ring-1 focus:ring-emerald-500 cursor-pointer"
+                  onChange={(e) =>
+                    setSelectedBrevoListId(Number(e.target.value))
+                  }
                 >
                   {brevoLists.map((list) => (
                     <option key={list.id} value={list.id}>
-                      #{list.id} — {list.name} ({list.uniqueSubscribers} contactos)
+                      #{list.id} — {list.name} (
+                      {formatInt(list.uniqueSubscribers)} contactos)
                     </option>
                   ))}
-                </select>
-              </div>
+                </Select>
+              </label>
             )}
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 text-xs">
-              <button
-                type="button"
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="secondary"
+                disabled={brevoSyncing}
                 onClick={() => setBrevoTargetIds(null)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer"
               >
                 Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={brevoSyncing || brevoLoadingLists || !selectedBrevoListId || Boolean(brevoError)}
+              </Button>
+              <Button
+                variant="primary"
+                disabled={
+                  brevoSyncing ||
+                  brevoLoadingLists ||
+                  !selectedBrevoListId ||
+                  Boolean(brevoError)
+                }
                 onClick={handleBrevoSyncConfirm}
-                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer disabled:opacity-50"
               >
-                {brevoSyncing ? "Sincronizando..." : `Subir a Brevo`}
-              </button>
+                {brevoSyncing ? "Enviando…" : "Enviar a Brevo"}
+              </Button>
             </div>
-          </div>
+          </Card>
         </div>
       )}
     </div>
