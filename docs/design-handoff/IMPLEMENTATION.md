@@ -48,6 +48,29 @@ Es un rediseño de `app/components/CsvUploader.tsx`, que ya parsea y valida (`pa
 - La tabla de filas excluidas usa `result.errors`; la descarga en CSV es del lado cliente.
 - El panel «Qué va a pasar» (cadencia, fuente, calificar relevancia) conserva los controles actuales de `CsvUploader`. El botón primario muestra la cuenta exacta ("Importar 982 leads").
 
+## Fase 5: pantalla «Pipeline» (`screens/pipeline-tablero.html` y `screens/pipeline-tabla.html`)
+
+Rediseño de `app/components/KanbanBoard.tsx` y `LeadCard.tsx`. **No cambia lógica ni props**: la selección masiva, los filtros, la paginación (50 por página), el arrastrar y soltar, los modales de inscripción y de Brevo siguen funcionando igual. Solo cambia la presentación. Reutilizá los componentes de `app/components/ui/` ya creados (Button, Badge, Card, Field, SegmentedControl, DataTable, ProgressBar, GlassPanel) y agregá los que falten.
+
+**Encabezado y barra de herramientas** (comunes a las dos vistas)
+- Título «Pipeline» (28–32px Outfit), subtítulo con conteos reales y dos botones: «Importar leads» (secundario) y «Nuevo lead» (primario, `onNewLead`).
+- Tarjeta sólida con: búsqueda (misma lógica que `searchTerm`), selector de vista (Tabla / Tablero / Detallado; hoy el estado `viewMode` tiene `table`, `compact` y `expanded`) y los seis filtros actuales (Fuente, Afinidad, Idioma, País, Interés, Secuencia) con **etiqueta visible arriba de cada select**, más «Limpiar filtros» y el total de leads filtrados.
+
+**Vista tablero**
+- Seis columnas con los `COLUMNS` actuales: Sin iniciar, En calentamiento, Respondió, Derivado a comercial, En base maestra, Sin respuesta. Cada una de 296px de ancho, con scroll horizontal del contenedor, punto de color por etapa, título, subtítulo y contador.
+- Tarjeta de lead: nombre en negrita, `agencia · país` en gris, chip de idioma, badge de afinidad (`relevance_tier`: Alta = éxito, Media = info, Baja = neutro, DMC = peligro). Si tiene secuencia activa: «Paso X de Y» con barra de avance (`olive`) y el próximo envío en negrita (`enrollment.next_run_at`). En «Sin iniciar» el botón «Inscribir en cadencia» (`onEnrollInSequence`); en «Respondió», «Abrir conversación» (`onOpenConversation`).
+- **Ya no se muestra el correo en fuente monoespaciada** como dato principal: el nombre manda y el correo aparece en la vista detallada o al pasar el cursor.
+- Durante el arrastre (`draggedOverCol`), la columna destino se resalta con fondo `brand-soft` y contorno `olive` de 2px, y muestra el recuadro punteado «Soltá acá para…».
+- Pie de columna: «Ver N más» cuando hay más leads que `PAGE_SIZE`.
+- Las tarjetas deben ser operables con teclado (`tabIndex=0`) y el cambio de etapa también debe poder hacerse sin arrastrar (menú de acciones o botones), por accesibilidad.
+
+**Vista tabla**
+- Columnas: casilla, Contacto (nombre + correo), Agencia (+ país), Etapa (badge), Afinidad (badge), Cadencia (paso X de Y + barra), Próximo envío (negrita), Idioma.
+- **Barra de acciones masivas** (`GlassPanel`, aparece al seleccionar): contador «N seleccionados», «Deseleccionar» y los botones `onBulkEnroll` (primario), cambio de etapa (`onBulkStatusChange`), asignar fuente (`onBulkAssignSource`), enviar a Brevo, y en rojo suprimir (`onBulkSuppress`) y eliminar (`onBulkDelete`). Las dos acciones destructivas siguen pidiendo confirmación.
+- Filas seleccionadas con fondo `brand-soft`. Pie con «Mostrando 1–50 de N leads» y paginación (página activa en lima con borde `olive`).
+
+**Estilos de etapa** (no uses colores sueltos): Sin iniciar = `ink-subtle`, En calentamiento = `amber`, Respondió = `info-fg`, Derivado a comercial = `olive`, En base maestra = `success-fg`, Sin respuesta = `ink`.
+
 ## Criterios de aceptación
 
 - Ningún color, radio ni sombra hardcodeado: todo sale de variables o clases del tema.

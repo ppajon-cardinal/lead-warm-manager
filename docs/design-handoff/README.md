@@ -13,6 +13,8 @@ Rediseño visual de Lead Warm Manager (Latincoming) con dos pantallas nuevas y u
 | `design-system/tailwind.theme.snippet.ts` | Mapeo de los tokens a clases de Tailwind |
 | `screens/hoy.html` | Maqueta navegable de la pantalla **Hoy** (cola de trabajo diaria) |
 | `screens/importar.html` | Maqueta navegable de **Importar leads: revisión previa** |
+| `screens/pipeline-tablero.html` | Maqueta de **Pipeline**, vista tablero (Kanban) |
+| `screens/pipeline-tabla.html` | Maqueta de **Pipeline**, vista tabla con selección y acciones masivas |
 
 Las maquetas son HTML autocontenido: se abren con doble clic en el navegador. Los datos que muestran son de ejemplo.
 
